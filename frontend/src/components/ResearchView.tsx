@@ -29,13 +29,10 @@ export default function ResearchView({
     api.keywords(project.id).then(setKw).catch(() => {});
   }, [project.id, project.topic, project.title]);
 
-  useEffect(() => {
-    if (!selectedFileId && activeFiles.length > 0) {
-      setSelectedFileId(activeFiles[0].id);
-    }
-  }, [activeFiles, selectedFileId]);
-
-  const selectedFile: SourceFile | undefined = activeFiles.find((f) => f.id === selectedFileId);
+  const effectiveFileId = activeFiles.some((f) => f.id === selectedFileId)
+    ? selectedFileId
+    : (activeFiles[0]?.id ?? null);
+  const selectedFile: SourceFile | undefined = activeFiles.find((f) => f.id === effectiveFileId);
 
   async function runScreening() {
     const titles = rawTitles

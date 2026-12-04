@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { AuditReport } from '../lib/types';
 
@@ -12,17 +12,24 @@ export default function ReviewView({
   const [report, setReport] = useState<AuditReport | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function runAudit() {
+  const runAudit = useCallback(async () => {
     setBusy(true);
     try {
-      setReport(await api.audit(projectId));
+      const data = await api.audit(projectId);
+      setReport(data);
     } finally {
       setBusy(false);
     }
-  }
+  }, [projectId]);
 
   useEffect(() => {
-    runAudit();
+    let active = true;
+    api.audit(projectId).then((data) => {
+      if (active) setReport(data);
+    });
+    return () => {
+      active = false;
+    };
   }, [projectId]);
 
   return (

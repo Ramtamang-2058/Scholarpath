@@ -1,4 +1,8 @@
-from datetime import datetime
+from datetime import UTC, datetime
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -14,7 +18,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(255), default="")
     password_hash: Mapped[str] = mapped_column(String(255))
     plan: Mapped[str] = mapped_column(String(32), default="free")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     projects: Mapped[list["Project"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
 
@@ -31,8 +35,8 @@ class Project(Base):
     template_json: Mapped[str] = mapped_column(Text, default="{}")
     plan_json: Mapped[str] = mapped_column(Text, default="[]")
     themes_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     owner: Mapped[User] = relationship(back_populates="projects")
     sections: Mapped[list["Section"]] = relationship(back_populates="project", cascade="all, delete-orphan")
@@ -55,7 +59,7 @@ class Section(Base):
     content_json: Mapped[str] = mapped_column(Text, default="{}")
     text_plain: Mapped[str] = mapped_column(Text, default="")
     word_count: Mapped[int] = mapped_column(Integer, default=0)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="sections")
 
@@ -71,7 +75,7 @@ class SectionState(Base):
     brief_text: Mapped[str] = mapped_column(Text, default="")
     brief_finalized: Mapped[bool] = mapped_column(Boolean, default=False)
     done_points_json: Mapped[str] = mapped_column(Text, default="{}")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="section_states")
 
@@ -84,7 +88,7 @@ class Version(Base):
     label: Mapped[str] = mapped_column(String(255))
     auto: Mapped[bool] = mapped_column(Boolean, default=False)
     snapshot_json: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="versions")
 
@@ -102,7 +106,7 @@ class SourceFile(Base):
     extracted_text: Mapped[str] = mapped_column(Text, default="")
     lines_json: Mapped[str] = mapped_column(Text, default="[]")
     analysis_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="files")
 
@@ -118,7 +122,7 @@ class Figure(Base):
     caption: Mapped[str] = mapped_column(Text, default="")
     data_json: Mapped[str] = mapped_column(Text, default="{}")
     order: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="figures")
 
@@ -134,7 +138,7 @@ class Reference(Base):
     title: Mapped[str] = mapped_column(Text)
     venue: Mapped[str] = mapped_column(String(255), default="")
     doi_url: Mapped[str] = mapped_column(String(512), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="references")
 
@@ -148,6 +152,6 @@ class ScreeningItem(Base):
     verdict: Mapped[str] = mapped_column(String(16), default="maybe")  # yes | maybe | no
     reason: Mapped[str] = mapped_column(Text, default="")
     decision: Mapped[str] = mapped_column(String(16), default="pending")  # pending | keep | skip
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="screening_items")

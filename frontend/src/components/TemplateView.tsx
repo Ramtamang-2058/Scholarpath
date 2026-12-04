@@ -36,6 +36,8 @@ export function TablePreview({ style }: { style: TemplateConfig['tb'] }) {
   );
 }
 
+const TODAY_LABEL = new Date().toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+
 export default function TemplateView({
   project,
   onReload,
@@ -235,7 +237,7 @@ export default function TemplateView({
               {tpl.sub && <div style={{ fontSize: '1.15em', marginTop: '0.3em' }}>{tpl.sub}</div>}
               <div style={{ marginTop: '0.8em' }}>{tpl.author || 'Author name'}</div>
               <div style={{ color: '#555' }}>
-                Version {tpl.version || '1.0'} · {new Date().toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })}
+                Version {tpl.version || '1.0'} · {TODAY_LABEL}
               </div>
             </div>
             <div style={{ fontWeight: 600, fontSize: '1.2em', marginBottom: '0.4em' }}>1. Introduction</div>

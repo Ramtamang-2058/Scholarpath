@@ -63,8 +63,25 @@ export default function WorkspacePage({
   }, [project.id]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let active = true;
+    api
+      .project(project.id)
+      .then((d) => {
+        if (!active) return;
+        setDetail(d);
+        const nextMap: Record<string, string> = {};
+        d.sections.forEach((s) => {
+          nextMap[s.key] = s.text_plain || '';
+        });
+        setTextMap(nextMap);
+      })
+      .catch((e: unknown) => {
+        if (active) setErr(e instanceof Error ? e.message : 'Failed to load project');
+      });
+    return () => {
+      active = false;
+    };
+  }, [project.id]);
 
   useEffect(() => {
     if (detail) {

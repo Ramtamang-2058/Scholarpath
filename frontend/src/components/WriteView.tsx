@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import {
   computeCiteOrder,
@@ -53,6 +53,7 @@ export default function WriteView({
   const [showAddTheme, setShowAddTheme] = useState(false);
 
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const latestTextRef = useRef('');
 
   const hasThemes = Boolean(activeSection.themes && activeSection.themes.length > 0);
   const currentSub = hasThemes
@@ -61,6 +62,9 @@ export default function WriteView({
   const activeKey = currentSub ? `${activeSection.key}.${currentSub.key}` : activeSection.key;
   const activeTitle = currentSub ? currentSub.title : activeSection.title;
   const currentText = textMap[activeKey] || '';
+  useEffect(() => {
+    latestTextRef.current = currentText;
+  }, [currentText]);
 
   const state: SectionState = detail.section_states[activeKey] || {
     discuss_json: [],
@@ -69,36 +73,44 @@ export default function WriteView({
     done_points_json: {},
   };
 
-  useEffect(() => {
-    setAskAnswer('');
-    setAiData(null);
-    if (state.brief_finalized && aiTab === 'discuss') {
-      // Keep user control; if they switch to points/draft, fetch guidance automatically.
-    }
-  }, [activeKey]);
+  const loadGuidance = useCallback(
+    async (mode: 'points' | 'draft') => {
+      setAiBusy(true);
+      try {
+        const res = await api.aiGuidance(project.id, {
+          section_key: activeKey,
+          text: currentText,
+          mode,
+          brief_text: state.brief_text,
+        });
+        setAiData(res);
+      } catch {
+        // Ignore transient errors
+      } finally {
+        setAiBusy(false);
+      }
+    },
+    [project.id, activeKey, currentText, state.brief_text],
+  );
 
   useEffect(() => {
-    if (aiTab !== 'discuss') {
-      loadGuidance(aiTab);
-    }
-  }, [aiTab, activeKey, state.brief_finalized]);
-
-  async function loadGuidance(mode: 'points' | 'draft') {
-    setAiBusy(true);
-    try {
-      const res = await api.aiGuidance(project.id, {
+    if (aiTab === 'discuss') return;
+    let active = true;
+    api
+      .aiGuidance(project.id, {
         section_key: activeKey,
-        text: currentText,
-        mode,
+        text: latestTextRef.current,
+        mode: aiTab,
         brief_text: state.brief_text,
-      });
-      setAiData(res);
-    } catch {
-      // Ignore transient errors
-    } finally {
-      setAiBusy(false);
-    }
-  }
+      })
+      .then((res) => {
+        if (active) setAiData(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [aiTab, activeKey, state.brief_finalized, state.brief_text, project.id]);
 
   async function sendDiscuss(e: React.FormEvent) {
     e.preventDefault();
@@ -426,7 +438,10 @@ export default function WriteView({
                     type="button"
                     className={aiTab === m ? 'b sm' : 'g sm'}
                     aria-pressed={aiTab === m}
-                    onClick={() => setAiTab(m)}
+                    onClick={() => {
+                      setAiTab(m);
+                      if (m !== 'discuss') loadGuidance(m);
+                    }}
                   >
                     {m === 'discuss' ? 'Discuss' : m === 'points' ? 'AI points' : 'AI draft'}
                   </button>
