@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paperwise prototype</title>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fbfbfa;--panel:#f3f3f1;--ink:#1c2026;--mute:#5f6570;--line:#e3e4e1;--acc:#2b3a8c;--soft:#e8eaf6;--ok:#2f7d5b;--warn:#9a6208;--hl:#ffe9a8;--add:#d9f0e3;--del:#fbdcd8;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){--bg:#15171b;--panel:#1c1f24;--ink:#e8e9ec;--mute:#9aa0aa;--line:#2b2f36;--acc:#9aa8ff;--soft:#242a45;--ok:#6cc8a0;--warn:#e0b45a;--hl:#5a4a12;--add:#1f3d2e;--del:#4a2523}}
+:root[data-theme="dark"]{--bg:#15171b;--panel:#1c1f24;--ink:#e8e9ec;--mute:#9aa0aa;--line:#2b2f36;--acc:#9aa8ff;--soft:#242a45;--ok:#6cc8a0;--warn:#e0b45a;--hl:#5a4a12;--add:#1f3d2e;--del:#4a2523}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.app{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:26px 14px;position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.brand{font:500 24px "Newsreader",Georgia,serif;padding:0 10px}
+.sub{color:var(--mute);font-size:13px;padding:0 10px 14px}
+.nb{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:10px;min-height:44px}
+.nb:hover{background:var(--soft)}
+.nb.on{background:var(--soft);color:var(--acc);font-weight:600}
+.d{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--mute);flex:none}
+.d.f{background:var(--ok);border-color:var(--ok)}
+.grow{flex:1}
+.lbl{font-size:12px;color:var(--mute);padding:14px 10px 4px;font-weight:600}
+main{padding:40px 40px 64px;width:100%;max-width:1100px;margin:0 auto}
+h1{font:500 34px/1.2 "Newsreader",Georgia,serif;margin:0 0 6px}
+.hint{color:var(--mute);margin:0 0 20px;max-width:62ch}
+.top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.b{background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:10px 16px;font-weight:600;font-size:14px;min-height:44px}
+.g{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 14px;font-weight:500;font-size:14px;min-height:44px}
+.g.sm,.b.sm{min-height:36px;padding:6px 12px}
+.split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:22px;align-items:start}
+.split.one{grid-template-columns:minmax(0,1fr);max-width:780px}
+.ai{background:var(--panel);border-radius:8px;padding:16px 16px 12px;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+.pt{padding:12px 0;border-top:1px solid var(--line)}
+.pt .t{display:flex;gap:10px;align-items:flex-start;font-weight:600}
+.pt.done .t{font-weight:500;color:var(--mute)}
+.src{background:none;border:0;color:var(--acc);text-decoration:underline;font-size:13px;margin:6px 0 0 20px;padding:6px 0;min-height:32px;text-align:left}
+.src.x{color:var(--warn);text-decoration:none;cursor:default}
+.chk{margin:4px 0 0 20px;background:none;border:0;color:var(--mute);font-size:13px;padding:4px 0}
+textarea{width:100%;min-height:420px;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:18px 20px;font-family:var(--wf,"Newsreader",Georgia,serif);font-size:var(--wsz,18px);line-height:var(--wlh,1.5)}
+input[type=text]{flex:1;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit;min-height:44px}
+.meta{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:8px}
+.tag{font-size:13px;color:var(--mute)}
+.ans{margin-top:10px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:14px}
+.tbl>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.6fr);gap:12px;padding:12px 4px;border-top:1px solid var(--line);align-items:center}
+.tbl .w{overflow-wrap:anywhere}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:13px}
+.warnbox{grid-column:1/-1;background:var(--panel);border-left:3px solid var(--warn);border-radius:0 8px 8px 0;padding:10px 14px;font-size:14px}
+.vl{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;align-items:start}
+.v{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 6px;min-height:44px}
+.v.on{background:var(--soft)}
+.v b{font-weight:600}
+.diff{border:1px solid var(--line);border-radius:8px;padding:16px 18px;font:17px/1.7 "Newsreader",Georgia,serif;white-space:pre-wrap;margin-bottom:14px}
+ins{background:var(--add);text-decoration:underline;text-decoration-style:dotted}
+del{background:var(--del);text-decoration:line-through}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:20}
+.dr{background:var(--bg);width:min(520px,100%);height:100%;overflow:auto;padding:calc(24px + env(safe-area-inset-top,0px)) 24px 24px;border-left:1px solid var(--line)}
+.ln{display:flex;gap:14px;padding:5px 0;font:18px/1.6 "Newsreader",Georgia,serif}
+.ln i{font:normal 13px "Instrument Sans",sans-serif;color:var(--mute);width:22px;text-align:right;flex:none;padding-top:5px}
+.ln.h span{background:var(--hl);border-radius:3px;padding:0 4px}
+.toast{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
+.toast.show{opacity:1}
+@media (max-width:820px){.app{display:block}nav{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:12px;border:0;border-bottom:1px solid var(--line)}.brand,.sub,.lbl,.grow{display:none}.nb{white-space:nowrap;width:auto}main{padding:24px 16px 56px}.split,.vl{grid-template-columns:1fr}.tbl>div{grid-template-columns:1fr}}
+
+:root[data-theme="slate"]{--bg:#f1f4f8;--panel:#e6ebf2;--ink:#1d2733;--mute:#566478;--line:#d3dbe6;--acc:#27508f;--soft:#d9e5f5;--ok:#2f7d5b;--warn:#9a6208;--hl:#ffe9a8;--add:#d9f0e3;--del:#fbdcd8}
+.tree details{border-top:1px solid var(--line)}
+.tree summary{padding:12px 4px;min-height:44px;font-weight:600;cursor:pointer}
+.kids{margin:0 0 10px 14px;padding-left:14px;border-left:2px solid var(--line)}
+.fr{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;flex-wrap:wrap}
+.fr .w{overflow-wrap:anywhere}
+.dtx{font:17px/1.8 "Newsreader",Georgia,serif;-webkit-user-select:none;user-select:none}
+.sr{background:var(--soft);color:var(--acc);border:0;border-radius:6px;min-width:28px;min-height:28px;font-size:12px;font-weight:600;padding:0 6px;vertical-align:middle}
+.tabs{display:flex;gap:6px;margin:8px 0 6px}
+.badge{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--mute);margin-left:6px;font-weight:500}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.plans>div{border:1px solid var(--line);border-radius:8px;padding:16px}
+.plans ul{margin:8px 0 0;padding-left:18px}
+.plans li{margin:4px 0}
+.set{margin:26px 0 8px;font-weight:600}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tpl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.tpl label.f{display:block;font-weight:600;font-size:13px;margin:16px 0 6px}
+.fig{border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;background:var(--bg)}
+.figcap{font-size:14px;color:var(--mute);margin-top:8px}
+.ftbl{width:100%;border-collapse:collapse;font-size:14px}
+.ftbl th,.ftbl td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.ftbl th{background:var(--panel);font-weight:600}
+.figprev{border:1px solid var(--line);border-radius:8px;background:var(--panel);min-height:120px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:14px}
+.figprev img{max-width:100%;max-height:420px;border-radius:4px;display:block}
+.eq{font:22px/1.5 "Newsreader",Georgia,serif;text-align:center;padding:16px;border:1px dashed var(--line);border-radius:8px;background:var(--bg);overflow-x:auto}
+.eq code{font:14px/1.5 ui-monospace,SFMono-Regular,monospace;color:var(--mute)}
+.insrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}
+.incard{border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--bg);text-align:left}
+.incard b{display:block;font:500 19px "Newsreader",Georgia,serif;margin-bottom:4px}
+.incard span{font-size:13px;color:var(--mute)}
+.mini input{min-height:36px;padding:6px 8px}
+@media (max-width:820px){.tpl{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+var SEC=[['intro','Introduction','Background, the problem and your aim.'],
+['lit','Literature review','Papers, quotes and themes. Charts and tables go in Findings.',[['a','Devices and access'],['r','Daily routine'],['s','Family and teacher support']]],
+['methods','Methods','Your method and ethics. Charts and results go in Findings.'],
+['findings','Findings','Transcripts, quotes, charts and tables.'],
+['discussion','Discussion','Your themes, linked to papers.'],
+['conclusion','Conclusion','What the reader should take away.']];
+var FILES=[
+{id:'guide',name:'Interview_guide_v2.docx',sec:'Methods',lines:['Interview guide for student participants, version 2.','Interviews take about forty minutes and are held in Nepali.','Each student is asked about daily routine at home.','Questions then move to family support and study space.','Students are asked how school closure changed their motivation.','Schools were chosen on purpose: three schools with different levels of internet access.','Participants are aged 13 to 16 and give assent with parent consent.']},
+{id:'ethics',name:'Ethics_approval_letter.pdf',sec:'Methods',lines:['University Research Ethics Committee. Approval letter.','Reference number: [REF-0000]. Valid for twelve months.','The study may interview students aged 13 to 16.','Parents must give written consent before any interview.','Names are removed from all transcripts.','Audio is deleted after transcription.','Interviews in Nepali may be translated by the researcher.']},
+{id:'paper',name:'Home_learning_paper.pdf',sec:'Literature review',lines:['Home learning and student motivation during school closures.','Students described losing their daily routine, and motivation fell with it.','Most said devices were available but unreliable.','A quiet place to study mattered more than the device itself.','Teachers set work but rarely followed up.','Siblings gave more day-to-day help than teachers did.','Urban students only; rural schools were not studied.']},
+{id:'sheet',name:'Survey_analysis.xlsx',sec:'Findings',lines:null},
+{id:'fig',name:'Figure_1.png',sec:'Findings',lines:null}];
+var FOLD=['Literature review','Methods','Findings'];
+var PTS={
+'methods':[['Say why you chose these three schools. Explain that you chose them on purpose, not at random: each school had a different level of internet access, so together they show how access shaped learning at home. Name the sampling method (purposive sampling), state how many students you interviewed in each school, and say who decided which students were invited.','guide',6],['Explain how interviews were held and translated.','guide',2],['Describe how you protected participants.','ethics',5],['Add the ethics approval reference.','ethics',2]],
+'lit.a':[['Devices were often available but unreliable.','paper',3],['A quiet study space can matter more than a device.','paper',4]],
+'lit.r':[['Losing routine lowers motivation in most studies.','paper',2]],
+'lit.s':[['Siblings often help more than teachers.','paper',6],['Teachers set work but rarely followed up.','paper',5]]};
+var DRAFT={
+'methods':[['The study used a phenomenological approach to understand how students experienced learning at home.'],['Three schools were chosen on purpose because they differed in internet access.','guide',6],['Interviews lasted about forty minutes and were held in Nepali.','guide',2],['Parents gave written consent, and names were removed from every transcript.','ethics',4],['The university ethics committee approved the study (reference [REF-0000]).','ethics',2]],
+'lit.a':[['Devices were often available but unreliable.','paper',3],['A quiet place to study mattered more than the device itself.','paper',4]],
+'lit.r':[['Students described losing their daily routine, and their motivation fell with it.','paper',2]],
+'lit.s':[['Siblings gave more day-to-day help than teachers did.','paper',6],['Teachers set work but rarely followed up.','paper',5]]};
+var ASK={purposive:'Purposive sampling means choosing participants on purpose because they fit your question, not at random.',phenomen:'Phenomenology studies how people experience something, in their own words.'};
+var DEF={intro:'',methods:'The study used a phenomenological approach to understand how students experienced learning at home. ',findings:'',discussion:'',conclusion:'','lit.a':'','lit.r':'','lit.s':''};
+var SFIG=[{id:'f1',kind:'figure',key:'findings',caption:'Motivation by school.',fileId:'fig',rows:[],cols:[],data:[],latex:''},{id:'t1',kind:'table',key:'findings',caption:'Participant summary.',fileId:'sheet',rows:['School A','School B','School C'],cols:['Students','Access'],data:[['4','Low'],['4','Medium'],['4','High']],latex:''},{id:'e1',kind:'equation',key:'lit.r',caption:'Routine and motivation relationship.',fileId:null,rows:[],cols:[],data:[],latex:'M = f(R, S, A)'}];
+var S={text:JSON.parse(JSON.stringify(DEF)),trash:[],done:{},versions:[],cur:'methods',sub:'a',view:'write',hide:false,mode:'points',read:false,auto:true,theme:'auto',figs:JSON.parse(JSON.stringify(SFIG))};
+try{var raw=localStorage.getItem('pw-proto2');if(raw)S=JSON.parse(raw)}catch(e){}
+if(!S.tpl)S.tpl={name:'Thesis standard',font:'Newsreader',size:12,lh:'1.5',margin:'1.25',title:'',sub:'',author:'',version:'1.0'};
+if(!S.figs)S.figs=JSON.parse(JSON.stringify(SFIG));
+var ui={open:null,pdel:null,pperm:null,ans:'',sel:null,f:{},exp:{},fdel:null,ins:null,nt:3,nc:2},tm=null;
+function save(){try{localStorage.setItem('pw-proto2',JSON.stringify(S))}catch(e){}}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function now(){return new Date().toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}
+function wc(s){s=(s||'').trim();return s?s.split(/\s+/).length:0}
+function sec(id){return SEC.filter(function(x){return x[0]===id})[0]}
+function secLabel(key){var p=key.split('.');var s=sec(p[0]);if(!s)return key;if(p[1]&&s[3]){var sub=s[3].filter(function(x){return x[0]===p[1]})[0];return s[1]+(sub?': '+sub[1]:'')}return s[1]}
+function figNums(){var n={figure:0,table:0,equation:0},m={};S.figs.forEach(function(f){n[f.kind]=(n[f.kind]||0)+1;m[f.id]=n[f.kind]});return m}
+function figLabel(f,n){return (f.kind==='figure'?'Figure':f.kind==='table'?'Table':'Equation')+' ('+n[f.id]+')'}
+function K(){var s=sec(S.cur);return s[3]?S.cur+'.'+S.sub:S.cur}
+function KEYS(){var o=[];SEC.forEach(function(s){if(s[3])s[3].forEach(function(x){o.push([s[0]+'.'+x[0],s[1]+': '+x[1]])});else o.push([s[0],s[1]])});return o}
+function sw(s){var n=0;if(s[3])s[3].forEach(function(x){n+=wc(S.text[s[0]+'.'+x[0]])});else n=wc(S.text[s[0]]);return n}
+function snap(l,a){S.versions.unshift({id:Date.now()+Math.random(),t:now(),label:l,auto:!!a,text:JSON.parse(JSON.stringify(S.text))});var n=S.versions.length;if(n>60){for(var i=n-1;i>0;i--){if(S.versions[i].auto){S.versions.splice(i,1);break}}}save()}
+if(!S.versions.length)snap('Project started');
+function theme(){var e=document.documentElement,t=S.tpl;if(S.theme==='auto')e.removeAttribute('data-theme');else e.setAttribute('data-theme',S.theme);e.style.setProperty('--wf',FONTS[t.font]||FONTS.Newsreader);e.style.setProperty('--wsz',(t.size*1.5)+'px');e.style.setProperty('--wlh',parseFloat(t.lh))}
+function toast(t){var e=document.getElementById('toast');e.textContent=t;e.className='toast show';setTimeout(function(){e.className='toast'},1900)}
+function fileById(id){return FILES.filter(function(f){return f.id===id})[0]}
+function gone(id){return S.trash.indexOf(id)>-1}
+function used(id){var n=0;[PTS,DRAFT].forEach(function(o){for(var k in o)o[k].forEach(function(p){if(p[1]===id)n++})});return n}
+function go(v,c){S.view=v;if(c){S.cur=c;S.read=false}ui.open=null;save();render();window.scrollTo(0,0)}
+function bump(){clearTimeout(tm);if(S.auto)tm=setTimeout(auto,8000)}
+function auto(){if(!S.auto)return;var v=S.versions[0];if(v&&JSON.stringify(v.text)===JSON.stringify(S.text))return;snap('Auto-saved',1);nav();var m=document.getElementById('st');if(m)m.textContent='Auto-saved '+now()}
+function nav(){
+  var h='<div class="brand">Paperwise</div><div class="sub">Thesis · Qualitative</div><div class="lbl">Sections</div>';
+  SEC.forEach(function(s){h+='<button class="nb'+(S.view==='write'&&S.cur===s[0]?' on':'')+'" onclick="go(\'write\',\''+s[0]+'\')"><span class="d'+(sw(s)?' f':'')+'"></span>'+s[1]+'</button>'});
+  h+='<div class="grow"></div>';
+  [['files','Files ('+(FILES.length-S.trash.length)+')'],['figs','Figures ('+S.figs.length+')'],['history','History ('+S.versions.length+')'],['template','Template'],['settings','Settings']].forEach(function(x){h+='<button class="nb'+(S.view===x[0]?' on':'')+'" onclick="go(\''+x[0]+'\')">'+x[1]+'</button>'});
+  document.getElementById('nav').innerHTML=h;
+}
+function chips(s){var h='<div class="row" style="margin-bottom:16px">';s[3].forEach(function(x){var k=s[0]+'.'+x[0],on=!S.read&&S.sub===x[0];h+='<button class="'+(on?'b sm':'g sm')+'" aria-pressed="'+on+'" onclick="S.sub=\''+x[0]+'\';S.read=false;save();render()">'+x[1]+' · '+wc(S.text[k])+'</button>'});
+  return h+'<button class="g sm" onclick="S.read=!S.read;save();render()">'+(S.read?'Back to writing':'Read all')+'</button></div>'}
+function readAll(s){var h='';s[3].forEach(function(x){var k=s[0]+'.'+x[0],t=S.text[k];h+='<details open style="margin-bottom:10px"><summary style="font-weight:600;padding:8px 0;min-height:44px;cursor:pointer">'+x[1]+' · '+wc(t)+' words</summary><div class="diff" style="white-space:pre-wrap;'+(t?'':'color:var(--mute)')+'">'+(t?esc(t):'Not written yet.')+'</div><button class="g sm" onclick="S.sub=\''+x[0]+'\';S.read=false;save();render()">Edit this theme</button></details>'});return h}
+function write(){
+  var s=sec(S.cur),k=K(),pts=PTS[k]||[],dr=DRAFT[k]||[];
+  var h='<div class="top"><div><h1>'+s[1]+'</h1><p class="hint">'+s[2]+'</p></div><div class="row"><button class="g" onclick="S.hide=!S.hide;save();render()">'+(S.hide?'Show AI':'Hide AI')+'</button><button class="g" onclick="snap(\'Saved by you\');nav();toast(\'Version saved\')">Save version</button></div></div>';
+  if(s[3])h+=chips(s);
+  if(s[3]&&S.read)return h+readAll(s)+(ui.open?drawer():'');
+  var n=figNums(),sfigs=S.figs.filter(function(f){return f.key===k});
+  var you='<div><div style="font-weight:600;margin-bottom:8px">Your writing'+(s[3]?' · '+s[3].filter(function(x){return x[0]===S.sub})[0][1]:'')+'</div><textarea id="ta" placeholder="Start writing here…" aria-label="Your writing">'+esc(S.text[k]||'')+'</textarea><div class="meta"><span id="wc"></span><span id="st">'+(S.auto?'Auto-save on':'Auto-save off')+'</span></div>';
+  if(sfigs.length){you+='<div style="font-weight:600;margin:18px 0 8px">Figures and tables in this section</div>';sfigs.forEach(function(f){you+=figBox(f,n,false)})}
+  you+='<div class="row" style="margin-top:10px"><button class="g sm" onclick="addFig(\'figure\')">Add figure here</button><button class="g sm" onclick="addFig(\'table\')">Add table here</button><button class="g sm" onclick="addFig(\'equation\')">Add equation here</button><button class="g sm" onclick="go(\'figs\')">Manage list</button></div></div>';
+  var ai='';
+  if(!S.hide){
+    ai='<div class="ai"><div class="tabs">'+['points','draft'].map(function(m){return '<button class="'+(S.mode===m?'b sm':'g sm')+'" aria-pressed="'+(S.mode===m)+'" onclick="S.mode=\''+m+'\';save();render()">'+(m==='points'?'AI points':'AI draft')+'</button>'}).join('')+'</div>';
+    if(S.mode==='points'){
+      ai+='<div class="tag" style="margin:2px 0 6px">Ideas to write from. Tap a source to see the exact line.</div>';
+      if(!pts.length)ai+='<div class="pt tag">No AI points here in the prototype.</div>';
+      pts.forEach(function(p,i){var d=S.done[k+i],f=fileById(p[1]);
+        ai+='<div class="pt'+(d?' done':'')+'"><div class="t"><span class="d'+(d?' f':'')+'" style="margin-top:6px"></span><span class="'+(p[0].length>150&&!ui.exp[k+i]?'clamp':'')+'">'+p[0]+'</span></div>'+(p[0].length>150?'<button class="chk" onclick="ui.exp[\''+k+i+'\']=!ui.exp[\''+k+i+'\'];render()">'+(ui.exp[k+i]?'Show less':'Show more')+'</button>':'')+(gone(p[1])?'<div class="src x">Source removed: '+f.name+'</div>':'<button class="src" onclick="openP('+i+')">'+f.name+' · line '+p[2]+'</button>')+'<br><button class="chk" onclick="tick('+i+')">'+(d?'Mark as not written':'I wrote it')+'</button></div>'});
+    }else{
+      ai+='<div class="tag" style="margin:2px 0 10px">Reference only. Read it, then write in your own words.</div><div class="dtx">';
+      if(!dr.length)ai+='<span class="tag">No AI draft here in the prototype.</span>';
+      dr.forEach(function(p,i){ai+=esc(p[0])+' '+(p[1]?(gone(p[1])?'<span class="tag">source removed</span>':'<button class="sr" aria-label="Show source" onclick="openD('+i+')">'+(i+1)+'</button>'):'<span class="tag">no source</span>')+' '});
+      ai+='</div>';
+    }
+    ai+='<div class="pt"><div class="row"><input type="text" id="q" placeholder="Confused? Ask here" aria-label="Ask a question"><button class="g" onclick="ask()">Ask</button></div>'+(ui.ans?'<div class="ans">'+esc(ui.ans)+'</div>':'')+'</div></div>';
+  }
+  h+='<div class="split'+(S.hide?' one':'')+'">'+ai+you+'</div>';
+  return h+(ui.open?drawer():'');
+}
+function openP(i){var p=PTS[K()][i];ui.open=[p[1],p[2]];ui.pt=p[0];render()}
+function openD(i){var p=DRAFT[K()][i];ui.open=[p[1],p[2]];ui.pt=p[0];render()}
+function tick(i){var k=K()+i;S.done[k]=!S.done[k];save();render()}
+function drawer(){
+  var f=fileById(ui.open[0]),ln=ui.open[1];
+  var h='<div class="ov" onclick="if(event.target===this){ui.open=null;render()}"><div class="dr" role="dialog" aria-label="Source"><div class="row" style="justify-content:space-between"><div style="font:500 24px Newsreader,serif;overflow-wrap:anywhere">'+f.name+'</div><button class="g sm" onclick="ui.open=null;render()">Close</button></div><div class="tag" style="margin:6px 0 14px">'+esc(ui.pt)+'<br>Line '+ln+' is what the AI used.</div>';
+  f.lines.forEach(function(t,i){h+='<div class="ln'+(i+1===ln?' h':'')+'"><i>'+(i+1)+'</i><span>'+esc(t)+'</span></div>'});
+  return h+'<div style="margin-top:20px"><button class="b" onclick="ui.open=null;render()">Back to your draft</button></div></div></div>';
+}
+function ask(){var q=(document.getElementById('q').value||'').toLowerCase(),a=null;for(var k in ASK)if(q.indexOf(k)>-1)a=ASK[k];ui.ans=a||'In the full app the AI answers here. This prototype knows two questions: try "purposive" or "phenomenology".';render()}
+function fold(n,o){return '<details'+(ui.f[n]===false?'':' open')+' ontoggle="ui.f[\''+n+'\']=this.open">'}
+function frow(f){var n=used(f.id),h='<div class="fr"><div class="w">'+f.name+'<div class="tag">'+(n?'Used by '+n+' AI items':'Not used by AI')+'</div></div>'+(ui.pdel===f.id?'':'<button class="g sm" onclick="ui.pdel=\''+f.id+'\';render()">Delete</button>')+'</div>';
+  if(ui.pdel===f.id)h+='<div class="warnbox" style="margin-bottom:8px">Move to Trash? '+(n?n+' AI items use this file. Their sources show as removed until you restore it. ':'Nothing else depends on it. ')+'<div class="row" style="margin-top:8px"><button class="b sm" onclick="trash(\''+f.id+'\')">Move to Trash</button><button class="g sm" onclick="ui.pdel=null;render()">Cancel</button></div></div>';
+  return h}
+function files(){
+  var h='<div class="top"><div><h1>Files</h1><p class="hint">Organized by section. The AI files each upload for you.</p></div><button class="g" onclick="toast(\'Upload is not in the prototype\')">Upload</button></div><div class="tree">';
+  FOLD.forEach(function(n){var fs=FILES.filter(function(f){return f.sec===n&&!gone(f.id)});
+    h+=fold(n)+'<summary>'+n+' <span class="badge">'+fs.length+'</span></summary><div class="kids">'+(fs.length?fs.map(frow).join(''):'<div class="tag fr">Empty</div>')+(n==='Literature review'?'<div class="tag fr">Charts and tables stay in Findings.</div>':'')+'</div></details>'});
+  if(S.trash.length){h+=fold('trash')+'<summary>Trash <span class="badge">'+S.trash.length+'</span></summary><div class="kids">';
+    S.trash.forEach(function(id){var f=fileById(id);h+='<div class="fr"><div class="w">'+f.name+'<div class="tag">'+f.sec+'</div></div><div class="row"><button class="g sm" onclick="restore(\''+id+'\')">Restore</button><button class="g sm" onclick="perm(\''+id+'\')">'+(ui.pperm===id?'Confirm: delete forever':'Delete forever')+'</button></div></div>'});h+='</div></details>'}
+  return h+'</div>';
+}
+function figById(id){return S.figs.filter(function(f){return f.id===id})[0]}
+function blankFig(kind,key){return {id:(kind==='figure'?'f':kind==='table'?'t':'e')+Date.now()+Math.random().toString(36).slice(2,6),kind:kind,key:key||K(),caption:kind==='figure'?'Add a short caption.':kind==='table'?'Add a short caption.':'Describe what this equation means.',fileId:null,img:null,rows:[],cols:[],data:[],latex:kind==='equation'?'M = f(R, S)':''}}
+function addFig(kind){
+  if(kind==='figure'){ui.ins='figure';render();return}
+  if(kind==='table'){ui.ins='table';render();return}
+  var f=blankFig('equation');S.figs.push(f);save();toast('Equation added');render();
+}
+function insOverlay(){
+  var kind=ui.ins;
+  var h='<div class="ov" onclick="if(event.target===this){ui.ins=null;render()}"><div class="dr" role="dialog" aria-label="Insert"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div style="font:500 24px Newsreader,serif">Insert</div><button class="g sm" onclick="ui.ins=null;render()">Close</button></div>';
+  if(kind==='figure'){h+='<p class="hint">Keep it simple: choose an image, then write one clear caption. Numbering is automatic.</p><input type="file" accept="image/*" onchange="pickImage(this)"><div id="iprev">'+(ui.img?'<div class="figprev"><img src="'+ui.img+'"></div>':'')+'</div><label class="f" style="display:block;font-weight:600;font-size:13px;margin:12px 0 6px">Caption</label><input type="text" id="fcap" placeholder="What does the figure show?"><div class="row" style="margin-top:14px"><button class="b" onclick="createImage()">Insert figure</button><button class="g" onclick="ui.ins=null;render()">Cancel</button></div>'}
+  else{h+='<p class="hint">Set rows and columns, then fill the cells. The table caption and number are added for you.</p><div class="row mini"><label>Rows <input type="number" min="1" max="20" value="'+ui.nt+'" oninput="ui.nt=Math.max(1,Math.min(20,+this.value||1))" style="width:74px"></label><label>Columns <input type="number" min="1" max="8" value="'+ui.nc+'" oninput="ui.nc=Math.max(1,Math.min(8,+this.value||1))" style="width:74px"></label></div><label class="f" style="display:block;font-weight:600;font-size:13px;margin:12px 0 6px">Caption</label><input type="text" id="tcap" placeholder="What does the table show?"><div class="row" style="margin-top:14px"><button class="b" onclick="createTable()">Create table</button><button class="g" onclick="ui.ins=null;render()">Cancel</button></div>'}
+  return h+'</div></div>';
+}
+function pickImage(inp){var file=inp.files&&inp.files[0];if(!file)return;var r=new FileReader();r.onload=function(){ui.img=r.result;var p=document.getElementById('iprev');if(p)p.innerHTML='<div class="figprev"><img src="'+ui.img+'"></div>'};r.readAsDataURL(file)}
+function createImage(){var f=blankFig('figure');f.img=ui.img||null;f.caption=(document.getElementById('fcap').value||'').trim()||'Add a short caption.';S.figs.push(f);ui.ins=null;ui.img=null;save();toast('Figure inserted · '+figLabel(f,figNums()));render()}
+function createTable(){var f=blankFig('table');f.cols=[];f.rows=[];f.data=[];for(var c=0;c<ui.nc;c++)f.cols.push('Column '+(c+1));for(var r=0;r<ui.nt;r++){f.rows.push('Row '+(r+1));f.data.push(new Array(ui.nc).fill(''))}f.caption=(document.getElementById('tcap').value||'').trim()||'Add a short caption.';S.figs.push(f);ui.ins=null;save();toast('Table inserted · '+figLabel(f,figNums()));render()}
+function moveFig(id,d){var i=S.figs.findIndex(function(f){return f.id===id}),j=i+d;if(i<0||j<0||j>=S.figs.length)return;var t=S.figs[i];S.figs[i]=S.figs[j];S.figs[j]=t;save();render()}
+function delFig(id){if(ui.fdel!==id){ui.fdel=id;render();return}S.figs=S.figs.filter(function(f){return f.id!==id});ui.fdel=null;save();toast('Removed');render()}
+function setFig(id,k,v){var f=figById(id);if(!f)return;f[k]=v;save()}
+function setFigImage(id,inp){var file=inp.files&&inp.files[0];if(!file)return;var f=figById(id);var r=new FileReader();r.onload=function(){f.img=r.result;save();render()};r.readAsDataURL(file)}
+function addTableRow(id){var f=figById(id);f.rows.push('Row '+(f.rows.length+1));f.data.push(new Array(f.cols.length).fill(''));save();render()}
+function addTableCol(id){var f=figById(id);f.cols.push('Column '+(f.cols.length+1));f.data.forEach(function(r){r.push('')});save();render()}
+function rmTableCol(id){var f=figById(id);if(f.cols.length<=1)return;f.cols.pop();f.data.forEach(function(r){r.pop()});save();render()}
+function rmTableRow(id,ri){var f=figById(id);if(f.rows.length<=1)return;f.rows.splice(ri,1);f.data.splice(ri,1);save();render()}
+function eqPreview(s){s=(s||'').trim();if(!s)return '<span class="tag">Type a formula below</span>';var h=esc(s).replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g,'<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle"><span style="border-bottom:1px solid currentColor;padding:0 4px">$1</span><span style="padding:0 4px">$2</span></span>').replace(/([A-Za-z0-9\)\]])\^([A-Za-z0-9\(\)\-]+)/g,'$1<sup>$2</sup>').replace(/([A-Za-z0-9\)\]])_([A-Za-z0-9\(\)\-]+)/g,'$1<sub>$2</sub>').replace(/\\sqrt\{([^}]*)\}/g,'√($1)').replace(/\\alpha/g,'α').replace(/\\beta/g,'β').replace(/\\mu/g,'μ').replace(/\\sigma/g,'σ').replace(/\\sum/g,'∑').replace(/\\times/g,'×').replace(/\\cdot/g,'·').replace(/\\leq/g,'≤').replace(/\\geq/g,'≥').replace(/\\neq/g,'≠').replace(/\\pm/g,'±');return h}
+function figBox(f,n,editable){
+  var lab=figLabel(f,n),src=f.fileId?fileById(f.fileId):null,missing=src&&gone(src.id);
+  var h='<div class="fig"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>'+lab+'</b><span class="tag">'+secLabel(f.key)+(src?' · '+(missing?'Source removed':'Source: '+esc(src.name)):'')+'</span></div>';
+  if(f.kind==='figure'){h+='<div class="figprev">'+(f.img?'<img src="'+f.img+'" alt="'+esc(f.caption)+'">':src&&!missing?esc(src.name):'Image placeholder · use “Edit image” to choose a file')+'</div>';if(editable)h+='<div class="row" style="margin-top:8px"><input type="file" accept="image/*" onchange="setFigImage(\''+f.id+'\',this)"></div>'}
+  else if(f.kind==='table'){h+='<table class="ftbl"><thead><tr>';f.cols.forEach(function(c,ci){h+='<th>'+(editable?'<input type="text" value="'+esc(c)+'" oninput="var f=figById(\''+f.id+'\');f.cols['+ci+']=this.value;save()" style="width:100%;min-height:32px;padding:4px 6px">':esc(c))+'</th>'});h+='</tr></thead><tbody>';f.rows.forEach(function(r,ri){h+='<tr>'+(editable?'<td style="width:34px"><button class="g sm" aria-label="Remove row" onclick="rmTableRow(\''+f.id+'\','+ri+')">×</button></td>':'')+'<td>'+(editable?'<input type="text" value="'+esc(r)+'" oninput="var f=figById(\''+f.id+'\');f.rows['+ri+']=this.value;save()" style="width:100%;min-height:32px;padding:4px 6px">':esc(r))+'</td>';f.cols.forEach(function(c,ci){var v=(f.data[ri]&&f.data[ri][ci])||'';h+='<td>'+(editable?'<input type="text" value="'+esc(v)+'" oninput="var f=figById(\''+f.id+'\');f.data['+ri+']['+ci+']=this.value;save()" style="width:100%;min-height:32px;padding:4px 6px">':esc(v))+'</td>'});h+='</tr>'});h+='</tbody></table>';if(editable)h+='<div class="row" style="margin-top:8px"><button class="g sm" onclick="addTableRow(\''+f.id+'\')">+ Row</button><button class="g sm" onclick="addTableCol(\''+f.id+'\')">+ Column</button><button class="g sm" onclick="rmTableCol(\''+f.id+'\')">− Column</button></div>'}
+  else{h+='<div class="eq">'+eqPreview(f.latex||'')+'</div>';if(editable)h+='<label class="f" style="margin-top:10px">Formula (LaTeX/simple)</label><textarea oninput="setFig(\''+f.id+'\',\'latex\',this.value);this.parentNode.querySelector(\'.eq\').innerHTML=eqPreview(this.value)" style="min-height:72px;font:14px/1.5 ui-monospace,SFMono-Regular,monospace">'+esc(f.latex||'')+'</textarea><div class="tag" style="margin-top:6px">Preview supports simple notation, superscripts/subscripts, \\frac{}{}, \\sqrt{}, \\alpha \\beta \\mu \\sigma \\sum. Full KaTeX in real app.</div>'}
+  h+='<div class="figcap"><b>'+lab+'.</b> '+(editable?'<input type="text" value="'+esc(f.caption)+'" oninput="setFig(\''+f.id+'\',\'caption\',this.value)" style="width:min(520px,100%);margin-left:6px">':esc(f.caption))+'</div>';
+  if(editable){h+='<div class="row" style="margin-top:10px"><label class="tag">Section <select onchange="setFig(\''+f.id+'\',\'key\',this.value);render()" style="margin-left:6px">'+KEYS().map(function(p){return '<option value="'+p[0]+'"'+(p[0]===f.key?' selected':'')+'>'+p[1]+'</option>'}).join('')+'</select></label><button class="g sm" onclick="moveFig(\''+f.id+'\',-1)">Up</button><button class="g sm" onclick="moveFig(\''+f.id+'\',1)">Down</button><button class="g sm" onclick="delFig(\''+f.id+'\')">'+(ui.fdel===f.id?'Confirm remove':'Remove')+'</button></div>'}
+  return h+'</div>';
+}
+function figs(){
+  var n=figNums();
+  var h='<div class="top"><div><h1>Figures, tables, equations</h1><p class="hint">Insert an image, build a table, or add a formula. Captions and numbers follow the document automatically.</p></div><div class="row"><button class="g" onclick="addFig(\'figure\')">Insert figure</button><button class="g" onclick="addFig(\'table\')">Insert table</button><button class="g" onclick="addFig(\'equation\')">Insert equation</button></div></div>';
+  if(!S.figs.length)h+='<div class="tag">No items yet.</div>';
+  S.figs.forEach(function(f){h+=figBox(f,n,true)});
+  [['figure','List of Figures'],['table','List of Tables'],['equation','List of Equations']].forEach(function(g){var xs=S.figs.filter(function(f){return f.kind===g[0]});h+='<div class="set">'+g[1]+'</div>';h+=xs.length?'<div class="tbl">'+xs.map(function(f){return '<div><div class="w"><b>'+figLabel(f,n)+'</b> — '+esc(f.caption)+'</div><div>'+esc(secLabel(f.key))+'</div><div class="tag">'+(f.fileId&&!gone(f.fileId)?esc(fileById(f.fileId).name):(g[0]==='equation'?'Formula':'No file'))+'</div></div>'}).join('')+'</div>':'<div class="tag">None.</div>';});
+  return h;
+}
+function trash(id){S.trash.push(id);ui.pdel=null;save();toast('Moved to Trash');render()}
+function restore(id){S.trash=S.trash.filter(function(x){return x!==id});save();toast('Restored');render()}
+function perm(id){if(ui.pperm!==id){ui.pperm=id;render();return}S.trash=S.trash.filter(function(x){return x!==id});FILES=FILES.filter(function(f){return f.id!==id});ui.pperm=null;save();toast('Deleted forever');render()}
+function diff(a,b){
+  var x=a.split(/(\s+)/).filter(Boolean),y=b.split(/(\s+)/).filter(Boolean);
+  if(x.length>700||y.length>700)return esc(b);
+  var n=x.length,m=y.length,L=[],i,j;for(i=0;i<=n;i++){L.push(new Array(m+1).fill(0))}
+  for(i=n-1;i>=0;i--)for(j=m-1;j>=0;j--)L[i][j]=x[i]===y[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  var o='';i=0;j=0;
+  while(i<n&&j<m){if(x[i]===y[j]){o+=esc(y[j]);i++;j++}else if(L[i+1][j]>=L[i][j+1]){o+='<del>'+esc(x[i])+'</del>';i++}else{o+='<ins>'+esc(y[j])+'</ins>';j++}}
+  while(i<n){o+='<del>'+esc(x[i++])+'</del>'}while(j<m){o+='<ins>'+esc(y[j++])+'</ins>'}
+  return o;
+}
+function history(){
+  if(ui.sel===null||!S.versions[ui.sel])ui.sel=0;
+  var v=S.versions[ui.sel];
+  var h='<h1>History</h1><p class="hint">Versions save automatically while you write, and every one is kept. Restoring never erases anything: your current text is saved first.</p><div class="row" style="margin-bottom:18px"><input type="text" id="vn" placeholder="Name this version (optional)" aria-label="Version name"><button class="b" onclick="var n=document.getElementById(\'vn\').value.trim();snap(n||\'Saved by you\');ui.sel=0;toast(\'Version saved\');render()">Save version</button></div><div class="vl"><div>';
+  S.versions.forEach(function(x,i){var w=0;for(var k in x.text)w+=wc(x.text[k]);h+='<button class="v'+(i===ui.sel?' on':'')+'" onclick="ui.sel='+i+';render()"><b>'+esc(x.label)+'</b>'+(x.auto?'<span class="badge">Auto</span>':'')+'<div class="tag">'+x.t+' · '+w+' words</div></button>'});
+  h+='</div><div><div style="font-weight:600;margin-bottom:8px">Changes from “'+esc(v.label)+'” to now</div>';
+  var ch=0;KEYS().forEach(function(p){var a=v.text[p[0]]||'',b=S.text[p[0]]||'';if(a!==b){ch++;h+='<div class="tag" style="margin:10px 0 4px">'+p[1]+'</div><div class="diff">'+diff(a,b)+'</div>'}});
+  if(!ch)h+='<div class="tag">No differences. This version matches your current text.</div>';
+  return h+'<div class="tag" style="margin-bottom:12px">Green underlined: added since. Red struck through: removed since.</div>'+(ch?'<button class="g" onclick="restoreV()">Restore this version</button>':'')+'<div class="tag" style="margin-top:16px">Free plan keeps 30 days of history. Premium keeps all of it.</div></div></div>';
+}
+function restoreV(){var v=S.versions[ui.sel];snap('Before restoring “'+v.label+'”');S.text=JSON.parse(JSON.stringify(v.text));for(var k in DEF)if(S.text[k]===undefined)S.text[k]='';ui.sel=0;save();toast('Restored. Your previous text is saved.');render()}
+function setTheme(t){S.theme=t;theme();save();render()}
+function setAuto(v){S.auto=v;if(!v)clearTimeout(tm);save();toast(v?'Auto-save on':'Auto-save off')}
+function settings(){
+  var th=[['auto','Match my device',''],['light','Paper',''],['dark','Ink',''],['slate','Slate','Premium']];
+  var h='<h1>Settings</h1><p class="hint">Quiet by default. Change only what you need.</p><div class="set">Theme</div><div class="row">';
+  th.forEach(function(t){h+='<button class="'+(S.theme===t[0]?'b':'g')+'" aria-pressed="'+(S.theme===t[0])+'" onclick="setTheme(\''+t[0]+'\')">'+t[1]+(t[2]?'<span class="badge" style="color:inherit">'+t[2]+'</span>':'')+'</button>'});
+  h+='</div><div class="set">Versions</div><label class="row" style="min-height:44px"><input type="checkbox" '+(S.auto?'checked':'')+' onchange="setAuto(this.checked)" style="width:20px;height:20px"> Save versions automatically while I write</label>';
+  h+='<div class="set">Plan</div><div class="plans"><div><b>Free</b><ul><li>1 active document</li><li>AI points and source lines</li><li>AI draft, 20 a month</li><li>30 days of version history</li><li>Copy export</li></ul></div><div><b>Premium</b><ul><li>Unlimited documents</li><li>Unlimited AI drafts</li><li>Full version history</li><li>Word and PDF export with journal templates</li><li>All themes</li><li>Share a draft for review</li></ul></div></div><p class="tag" style="margin-top:12px">A proposed split. Payments are not in the prototype. Your own writing can always be copied out for free.</p>';
+  return h;
+}
+var FONTS={Newsreader:'"Newsreader",Georgia,serif',Georgia:'Georgia,serif','Times New Roman':'"Times New Roman",Times,serif','Instrument Sans':'"Instrument Sans",system-ui,sans-serif'};
+var PRE={'Thesis standard':{font:'Times New Roman',size:12,lh:'1.5',margin:'1.25'},'Journal article':{font:'Newsreader',size:11,lh:'1.15',margin:'1'},'Report':{font:'Instrument Sans',size:11,lh:'1.5',margin:'1'}};
+function tset(k,v){S.tpl[k]=v;S.tpl.name='Custom';theme();save();render()}
+function tpre(n){var p=PRE[n];for(var k in p)S.tpl[k]=p[k];S.tpl.name=n;theme();save();render()}
+function tsz(d){S.tpl.size=Math.max(9,Math.min(16,S.tpl.size+d));S.tpl.name='Custom';theme();save();render()}
+function opt(k,v,l){var on=String(S.tpl[k])===String(v);return '<button class="'+(on?'b sm':'g sm')+'" aria-pressed="'+on+'" onclick="tset(\''+k+'\',\''+v+'\')">'+l+'</button>'}
+function pvh(){var t=S.tpl,m=parseFloat(t.margin);return '<div style="background:#fff;color:#111;border:1px solid var(--line);border-radius:4px;aspect-ratio:1/1.35;padding:'+(m*8)+'% '+(m*7)+'%;font-family:'+FONTS[t.font]+';font-size:'+(t.size*0.78)+'px;line-height:'+parseFloat(t.lh)+';overflow:hidden"><div style="text-align:center;margin-bottom:1.4em"><div style="font-size:1.9em;font-weight:500;line-height:1.2">'+esc(t.title||'Your title')+'</div>'+(t.sub?'<div style="font-size:1.2em;margin-top:.3em">'+esc(t.sub)+'</div>':'')+'<div style="margin-top:.8em">'+esc(t.author||'Author name')+'</div><div style="color:#555">Version '+esc(t.version||'1.0')+' · '+new Date().toLocaleDateString([],{year:'numeric',month:'short',day:'numeric'})+'</div></div><div style="font-weight:600;font-size:1.25em;margin-bottom:.4em">1. Introduction</div><div>Students in rural schools lost routine when schools closed. The link between routine and motivation can be written as</div><div style="text-align:center;margin:.7em 0">M = f(R, S)<span style="float:right">(1)</span></div><div style="text-align:center;font-size:.85em;color:#444">Figure 1. Motivation by school.</div></div>'}
+function pv(){var e=document.getElementById('pv');if(e)e.innerHTML=pvh()}
+function fld(id,k,l,ph){return '<label class="f" for="'+id+'">'+l+'</label><input type="text" id="'+id+'" value="'+esc(S.tpl[k])+'" placeholder="'+ph+'" oninput="S.tpl.'+k+'=this.value;save();pv()" style="width:100%">'}
+function template(){var t=S.tpl;
+  var h='<h1>Template</h1><p class="hint">One master template sets the font, size, spacing, margins and title block for the whole document. Change it once and everything follows.</p><div class="tpl"><div><label class="f" style="margin-top:0">Start from</label><div class="row">'+Object.keys(PRE).map(function(n){return '<button class="'+(t.name===n?'b sm':'g sm')+'" aria-pressed="'+(t.name===n)+'" onclick="tpre(\''+n+'\')">'+n+'</button>'}).join('')+'</div>';
+  h+=fld('tt','title','Title','Your title')+fld('ts','sub','Subtitle','Optional')+fld('ta2','author','Author','Your name')+fld('tv','version','Version','1.0');
+  h+='<label class="f">Font</label><div class="row">'+Object.keys(FONTS).map(function(f){return opt('font',f,f)}).join('')+'</div>';
+  h+='<label class="f">Size</label><div class="row"><button class="g sm" aria-label="Smaller" onclick="tsz(-1)">−</button><span style="min-width:48px;text-align:center">'+t.size+' pt</span><button class="g sm" aria-label="Larger" onclick="tsz(1)">+</button></div>';
+  h+='<label class="f">Line spacing</label><div class="row">'+opt('lh','1.15','Single')+opt('lh','1.5','1.5 lines')+opt('lh','2','Double')+'</div>';
+  h+='<label class="f">Margins</label><div class="row">'+opt('margin','1','Narrow')+opt('margin','1.25','Normal')+opt('margin','1.5','Wide')+'</div><p class="tag" style="margin-top:16px">Your writing space uses this font and size. Export follows the template.</p></div><div><div id="pv">'+pvh()+'</div><p class="tag" style="margin-top:10px">Formulas, figures and tables will follow the same template in the full app.</p></div></div>';
+  return h}
+function render(){
+  nav();var m=document.getElementById('main');
+  m.innerHTML=S.view==='write'?write():S.view==='files'?files():S.view==='figs'?figs():S.view==='history'?history():S.view==='template'?template():settings();
+  if(ui.ins){var d=document.createElement('div');d.innerHTML=insOverlay();document.body.appendChild(d.firstElementChild)}
+  var ta=document.getElementById('ta');
+  if(ta){var u=function(){S.text[K()]=ta.value;document.getElementById('wc').textContent=wc(ta.value)+' words';save();nav();bump()};ta.oninput=u;document.getElementById('wc').textContent=wc(ta.value)+' words'}
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&ui.open){ui.open=null;render()}if(e.key==='Escape'&&ui.ins){ui.ins=null;render()}});
+theme();render();
+</script>
+</body>
+</html>
