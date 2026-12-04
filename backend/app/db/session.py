@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.core.config import settings
@@ -18,3 +18,34 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_schema():
+    """Create tables and safely backfill new columns on existing SQLite databases."""
+    Base.metadata.create_all(bind=engine)
+    if not settings.database_url.startswith("sqlite"):
+        return
+    migrations = {
+        "projects": [
+            ("topic", "TEXT DEFAULT ''"),
+            ("plan_json", "TEXT DEFAULT '[]'"),
+            ("themes_json", "TEXT DEFAULT '[]'"),
+        ],
+        "source_files": [
+            ("status", "VARCHAR(16) DEFAULT 'active'"),
+            ("lines_json", "TEXT DEFAULT '[]'"),
+            ("analysis_json", "TEXT DEFAULT '{}'"),
+        ],
+        "figures": [
+            ("ref_key", "VARCHAR(32) DEFAULT ''"),
+        ],
+    }
+    with engine.begin() as conn:
+        for table, cols in migrations.items():
+            existing = {
+                row[1]
+                for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            }
+            for col_name, col_def in cols:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))

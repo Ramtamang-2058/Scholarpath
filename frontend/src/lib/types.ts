@@ -1,7 +1,170 @@
-export type User = { id: number; email: string; name: string; plan: string };
-export type Project = { id: number; title: string; doc_type: string; method: string; template_json: Record<string, unknown>; created_at: string; updated_at: string };
-export type Section = { key: string; title: string; content_json: Record<string, unknown>; text_plain: string; word_count: number; updated_at?: string };
-export type Version = { id: number; label: string; auto: boolean; snapshot_json: Record<string, unknown>; created_at: string };
-export type SourceFile = { id: number; filename: string; mime: string; section_hint: string; created_at?: string };
-export type Figure = { id: number; kind: 'figure' | 'table' | 'equation'; section_key: string; caption: string; data_json: Record<string, unknown>; order: number };
-export type ProjectDetail = { project: Project; sections: Section[]; versions: Version[]; files: SourceFile[]; figures: Figure[] };
+export type User = {
+  id: number;
+  email: string;
+  name: string;
+  plan: string;
+};
+
+export type ThemeDef = {
+  key: string;
+  title: string;
+};
+
+export type PlanStep = {
+  step: number;
+  title: string;
+  ai_role: string;
+  status: 'pending' | 'done';
+};
+
+export type TemplateConfig = {
+  name: string;
+  font: string;
+  size: number;
+  lh: string;
+  margin: string;
+  ps: string;
+  num: 'doc' | 'chap';
+  tb: 'academic' | 'grid' | 'minimal';
+  pgf: 'roman' | 'arabic';
+  pgp: 'bc' | 'br' | 'tr';
+  cite: 'ay' | 'num';
+  title: string;
+  sub: string;
+  author: string;
+  version: string;
+};
+
+export type Project = {
+  id: number;
+  title: string;
+  topic: string;
+  doc_type: 'thesis' | 'research_paper' | 'manuscript';
+  method: 'qualitative' | 'quantitative' | 'mixed';
+  template_json: TemplateConfig;
+  plan_json: PlanStep[];
+  themes_json: ThemeDef[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type Section = {
+  key: string;
+  title: string;
+  content_json: Record<string, unknown>;
+  text_plain: string;
+  word_count: number;
+  updated_at?: string;
+};
+
+export type DiscussMessage = {
+  role: 'ai' | 'user';
+  text: string;
+};
+
+export type SectionState = {
+  discuss_json: DiscussMessage[];
+  brief_text: string;
+  brief_finalized: boolean;
+  done_points_json: Record<string, boolean>;
+};
+
+export type Version = {
+  id: number;
+  label: string;
+  auto: boolean;
+  snapshot_json: { sections?: Record<string, string> | Array<{ key: string; text_plain: string }> };
+  created_at: string;
+};
+
+export type FileAnalysis = {
+  stance?: string;
+  stance_reason?: string;
+  key_points?: Array<{ line: number; text: string }>;
+  agree?: 'agree' | 'disagree' | null;
+  notes?: string;
+};
+
+export type SourceFile = {
+  id: number;
+  filename: string;
+  mime: string;
+  section_hint: string;
+  status: 'active' | 'trash';
+  line_count: number;
+  analysis: FileAnalysis;
+  created_at?: string;
+};
+
+export type Figure = {
+  id: number;
+  ref_key: string;
+  kind: 'figure' | 'table' | 'equation';
+  section_key: string;
+  caption: string;
+  data_json: { cols?: string[]; rows?: string[][]; note?: string };
+  order: number;
+};
+
+export type Reference = {
+  id: number;
+  cite_key: string;
+  authors: string;
+  year: string;
+  title: string;
+  venue: string;
+  doi_url: string;
+};
+
+export type ScreeningItem = {
+  id: number;
+  title: string;
+  verdict: 'yes' | 'maybe' | 'no';
+  reason: string;
+  decision: 'pending' | 'keep' | 'skip';
+};
+
+export type ProjectDetail = {
+  project: Project;
+  sections: Section[];
+  section_states: Record<string, SectionState>;
+  versions: Version[];
+  files: SourceFile[];
+  figures: Figure[];
+  references: Reference[];
+  screening_items: ScreeningItem[];
+};
+
+export type AIPoint = {
+  id: string;
+  text: string;
+  file_id: number | null;
+  filename: string | null;
+  line: number | null;
+  excerpt: string | null;
+};
+
+export type AIDraftSentence = {
+  text: string;
+  file_id: number | null;
+  filename: string | null;
+  line: number | null;
+};
+
+export type AIGuidanceResponse = {
+  mode: string;
+  points: AIPoint[];
+  draft_sentences: AIDraftSentence[];
+  draft_reference: string;
+  grounded: boolean;
+  note: string;
+  answer?: string;
+  source?: { file_id: number; filename: string; line: number; excerpt: string } | null;
+};
+
+export type AuditReport = {
+  total_words: number;
+  plan_verdict: string;
+  issues: Array<{ severity: 'info' | 'warn' | 'error'; area: string; message: string; section: string }>;
+  passes: string[];
+};

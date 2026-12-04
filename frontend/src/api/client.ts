@@ -1,18 +1,43 @@
+import type {
+  AIGuidanceResponse,
+  AuditReport,
+  DiscussMessage,
+  Figure,
+  Project,
+  ProjectDetail,
+  Reference,
+  ScreeningItem,
+  SectionState,
+  SourceFile,
+  User,
+} from '../lib/types';
+
 const BASE = import.meta.env.VITE_API_BASE || '/api';
 
-export function getToken() { return localStorage.getItem('sp_token'); }
-export function setToken(t: string) { localStorage.setItem('sp_token', t); }
-export function clearToken() { localStorage.removeItem('sp_token'); }
+export function getToken() {
+  return localStorage.getItem('sp_token');
+}
+export function setToken(t: string) {
+  localStorage.setItem('sp_token', t);
+}
+export function clearToken() {
+  localStorage.removeItem('sp_token');
+}
 
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     let msg = res.statusText;
-    try { const j = await res.json(); msg = j.detail || JSON.stringify(j); } catch {}
+    try {
+      const j = await res.json();
+      msg = j.detail || JSON.stringify(j);
+    } catch {}
     throw new Error(msg);
   }
   const ct = res.headers.get('content-type') || '';
@@ -21,27 +46,96 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  register: (body: { email: string; name: string; password: string }) => req<{ access_token: string }>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
-  login: (body: { email: string; password: string }) => req<{ access_token: string }>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
-  me: () => req<import('../lib/types').User>('/auth/me'),
-  projects: () => req<import('../lib/types').Project[]>('/projects'),
-  createProject: (body: any) => req<import('../lib/types').Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
-  project: (id: number) => req<import('../lib/types').ProjectDetail>(`/projects/${id}`),
-  saveSection: (id: number, key: string, body: any) => req(`/projects/${id}/sections/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(body) }),
-  createVersion: (id: number, body: any) => req(`/projects/${id}/versions`, { method: 'POST', body: JSON.stringify(body) }),
-  uploadFile: async (id: number, file: File, section_hint: string) => {
-    const fd = new FormData(); fd.append('file', file); fd.append('section_hint', section_hint);
-    return req(`/projects/${id}/files`, { method: 'POST', body: fd });
+  register: (body: { email: string; name: string; password: string }) =>
+    req<{ access_token: string }>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+  login: (body: { email: string; password: string }) =>
+    req<{ access_token: string }>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  me: () => req<User>('/auth/me'),
+
+  projects: () => req<Project[]>('/projects'),
+  createProject: (body: { title: string; topic: string; doc_type: string; method: string; template_json?: Record<string, unknown> }) =>
+    req<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
+  seedDemo: () => req<Project>('/projects/seed-demo', { method: 'POST' }),
+  updateProject: (id: number, body: Partial<Project>) =>
+    req<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteProject: (id: number) => req<{ ok: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
+  project: (id: number) => req<ProjectDetail>(`/projects/${id}`),
+
+  saveSection: (id: number, key: string, body: { key: string; title: string; content_json: Record<string, unknown>; text_plain: string; word_count: number }) =>
+    req(`/projects/${id}/sections/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  updateSectionState: (id: number, key: string, body: Partial<SectionState>) =>
+    req<SectionState>(`/projects/${id}/section-state/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  postDiscuss: (id: number, key: string, message: string) =>
+    req<{ discuss_json: DiscussMessage[] }>(`/projects/${id}/section-state/${encodeURIComponent(key)}/discuss`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+
+  createVersion: (id: number, body: { label: string; auto: boolean; snapshot_json: Record<string, unknown> }) =>
+    req<{ ok: boolean; id: number }>(`/projects/${id}/versions`, { method: 'POST', body: JSON.stringify(body) }),
+  restoreVersion: (id: number, vid: number) =>
+    req<{ ok: boolean }>(`/projects/${id}/versions/${vid}/restore`, { method: 'POST' }),
+
+  uploadFile: async (id: number, file: File, section_hint = 'auto') => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('section_hint', section_hint);
+    return req<SourceFile>(`/projects/${id}/files`, { method: 'POST', body: fd });
   },
-  deleteFile: (id: number, fid: number) => req(`/projects/${id}/files/${fid}`, { method: 'DELETE' }),
-  createFigure: (id: number, body: any) => req(`/projects/${id}/figures`, { method: 'POST', body: JSON.stringify(body) }),
-  updateFigure: (id: number, fid: number, body: any) => req(`/projects/${id}/figures/${fid}`, { method: 'PUT', body: JSON.stringify(body) }),
-  deleteFigure: (id: number, fid: number) => req(`/projects/${id}/figures/${fid}`, { method: 'DELETE' }),
-  aiGuidance: (id: number, body: any) => req<any>(`/projects/${id}/ai/guidance`, { method: 'POST', body: JSON.stringify(body) }),
+  fileLines: (id: number, fid: number) =>
+    req<{ id: number; filename: string; section_hint: string; status: string; lines: string[]; analysis: SourceFile['analysis'] }>(`/projects/${id}/files/${fid}/lines`),
+  updateFile: (id: number, fid: number, body: { agree?: string | null; notes?: string; section_hint?: string }) =>
+    req<SourceFile>(`/projects/${id}/files/${fid}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  trashFile: (id: number, fid: number) => req<{ ok: boolean }>(`/projects/${id}/files/${fid}/trash`, { method: 'POST' }),
+  restoreFile: (id: number, fid: number) => req<{ ok: boolean }>(`/projects/${id}/files/${fid}/restore`, { method: 'POST' }),
+  deleteFileForever: (id: number, fid: number) => req<{ ok: boolean }>(`/projects/${id}/files/${fid}`, { method: 'DELETE' }),
+
+  createFigure: (id: number, body: Partial<Figure>) =>
+    req<Figure>(`/projects/${id}/figures`, { method: 'POST', body: JSON.stringify(body) }),
+  updateFigure: (id: number, fid: number, body: Partial<Figure>) =>
+    req<Figure>(`/projects/${id}/figures/${fid}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteFigure: (id: number, fid: number) =>
+    req<{ ok: boolean }>(`/projects/${id}/figures/${fid}`, { method: 'DELETE' }),
+
+  createReference: (id: number, body: Partial<Reference>) =>
+    req<Reference>(`/projects/${id}/references`, { method: 'POST', body: JSON.stringify(body) }),
+  importBibtex: (id: number, bibtex: string) =>
+    req<{ imported: number; references: Reference[] }>(`/projects/${id}/references/import-bibtex`, {
+      method: 'POST',
+      body: JSON.stringify({ bibtex }),
+    }),
+  deleteReference: (id: number, rid: number) =>
+    req<{ ok: boolean }>(`/projects/${id}/references/${rid}`, { method: 'DELETE' }),
+
+  keywords: (id: number) =>
+    req<{ sets: Array<{ name: string; purpose: string; query: string }>; databases: Array<{ name: string; url: string }>; recommended_filters: Record<string, string> }>(`/projects/${id}/research/keywords`),
+  screenTitles: (id: number, titles: string[]) =>
+    req<ScreeningItem[]>(`/projects/${id}/research/screen`, { method: 'POST', body: JSON.stringify({ titles }) }),
+  decideScreening: (id: number, itemId: number, decision: 'pending' | 'keep' | 'skip') =>
+    req<{ id: number; decision: string }>(`/projects/${id}/research/screen/${itemId}`, { method: 'PATCH', body: JSON.stringify({ decision }) }),
+  deleteScreening: (id: number, itemId: number) =>
+    req<{ ok: boolean }>(`/projects/${id}/research/screen/${itemId}`, { method: 'DELETE' }),
+
+  aiGuidance: (id: number, body: { section_key: string; text: string; mode: string; brief_text?: string; question?: string }) =>
+    req<AIGuidanceResponse>(`/projects/${id}/ai/guidance`, { method: 'POST', body: JSON.stringify(body) }),
+
+  audit: (id: number) => req<AuditReport>(`/projects/${id}/audit`),
+
   exportMarkdown: async (id: number) => {
     const token = getToken();
-    const res = await fetch(`${BASE}/projects/${id}/export/markdown`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!res.ok) throw new Error('Export failed');
+    const res = await fetch(`${BASE}/projects/${id}/export/markdown`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error('Markdown export failed');
     return res.text();
+  },
+  exportDocx: async (id: number) => {
+    const token = getToken();
+    const res = await fetch(`${BASE}/projects/${id}/export/docx`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error('DOCX export failed');
+    return res.blob();
   },
 };
