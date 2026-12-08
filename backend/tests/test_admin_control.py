@@ -22,10 +22,15 @@ def test_port_isolation_and_auth_boundaries():
     assert main_client.get("/admin-api/health").status_code == 404
     assert main_client.get("/admin-api/overview").status_code == 404
 
-    # Admin health exists on isolated admin app (:8001)
+    # Admin health & UI entry exist on isolated admin app (:8001)
     h = admin_client.get("/admin-api/health")
     assert h.status_code == 200
     assert h.json()["port"] == settings.admin_port
+
+    ui_root = admin_client.get("/", follow_redirects=False)
+    ui_admin = admin_client.get("/admin", follow_redirects=False)
+    assert ui_root.status_code in (200, 307)
+    assert ui_admin.status_code in (200, 307)
 
     # Regular researcher user cannot log in or use admin endpoints
     reg = main_client.post(

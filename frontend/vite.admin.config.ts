@@ -3,7 +3,20 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'admin-root-rewrite',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url === '/' || req.url === '/admin' || req.url === '/admin/') {
+            req.url = '/admin.html';
+          }
+          next();
+        });
+      },
+    },
+  ],
   server: {
     host: '127.0.0.1',
     port: 5174,

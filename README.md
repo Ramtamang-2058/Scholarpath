@@ -130,7 +130,7 @@ cd backend && .venv/bin/uvicorn app.admin_main:app --host 127.0.0.1 --port 8001
 cd frontend && npm run dev:admin
 ```
 
-Open **http://127.0.0.1:5174/admin.html** (proxies `/admin-api` to `http://127.0.0.1:8001`). Local dev credentials default to `admin@paperwise.dev` / `paperwise-admin-dev` (or master key `pw-master-dev`) via `app/core/config.py`.
+Open **http://127.0.0.1:8001/admin** (built UI served directly by the Admin backend) or **http://127.0.0.1:5174/admin** (Vite dev server proxying `/admin-api` to `http://127.0.0.1:8001`). Local dev credentials default to `admin@paperwise.dev` / `paperwise-admin-dev` (or master key `pw-master-dev`) via `app/core/config.py`.
 
 ### 4. Tests & Quality Checks
 ```bash
