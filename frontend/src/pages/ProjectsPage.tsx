@@ -72,8 +72,10 @@ export default function ProjectsPage({
     <main className="page-wrap">
       <div className="top">
         <div>
-          <div className="brand" style={{ padding: 0, fontSize: 30 }}>Paperwise</div>
-          <p className="hint">Structured writing, source-line grounding, and publication-ready formatting for researchers.</p>
+          <div className="brand" style={{ padding: 0, fontSize: 28 }}>Paperwise</div>
+          <p className="hint" style={{ marginBottom: 0 }}>
+            Structured writing, source-line grounding, and publication-ready formatting for researchers.
+          </p>
         </div>
         <div className="row">
           <button type="button" className="g sm" onClick={loadSample} disabled={busy}>
@@ -115,14 +117,14 @@ export default function ProjectsPage({
             <select id="p-type" value={docType} onChange={(e) => setDocType(e.target.value as typeof docType)}>
               <option value="thesis">Thesis or dissertation</option>
               <option value="research_paper">Research paper</option>
-              <option value="manuscript">Journal manuscript (with declarations & cover letter)</option>
+              <option value="manuscript">Journal manuscript (with declarations &amp; cover letter)</option>
             </select>
           </div>
           <div className="field">
             <label htmlFor="p-method">Research method</label>
             <select id="p-method" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
               <option value="qualitative">Qualitative (Findings by theme)</option>
-              <option value="quantitative">Quantitative (Hypotheses & statistics)</option>
+              <option value="quantitative">Quantitative (Hypotheses &amp; statistics)</option>
               <option value="mixed">Mixed methods (Convergent / sequential)</option>
             </select>
           </div>
@@ -150,12 +152,12 @@ export default function ProjectsPage({
                     <div className="row" style={{ marginTop: 6 }}>
                       <span className="badge">{p.doc_type.replace('_', ' ')}</span>
                       <span className="badge">{p.method}</span>
-                      <span className="tag">Updated {new Date(p.updated_at).toLocaleDateString()}</span>
+                      <span className="subtle">Updated {new Date(p.updated_at).toLocaleDateString()}</span>
                     </div>
                   </div>
                   <div className="row">
                     <button type="button" className="b sm" onClick={() => onOpen(p)}>Open workspace</button>
-                    <button type="button" className="g sm" onClick={() => removeProject(p.id)}>Delete</button>
+                    <button type="button" className="g sm danger" onClick={() => removeProject(p.id)}>Delete</button>
                   </div>
                 </div>
               ))}

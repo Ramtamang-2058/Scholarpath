@@ -1,9 +1,16 @@
 import io
+import math
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.image.exceptions import (
+    InvalidImageStreamError,
+    UnexpectedEndOfFileError,
+    UnrecognizedImageError,
+)
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
@@ -11,7 +18,7 @@ from docx.shared import Inches, Pt, RGBColor
 
 def _section_sequence(doc_type: str, method: str, themes: list[dict]) -> list[tuple[str, str, list[tuple[str, str]] | None]]:
     results_title = "Findings" if method == "qualitative" else "Results"
-    methods_title = "Methodology" if doc_type == "thesis" else "Methods"
+    methods_title = "Methods" if doc_type in {"research_paper", "manuscript"} else "Methodology"
     lit_themes = [(t["key"], t["title"]) for t in themes] if themes else [
         ("a", "Devices and access"),
         ("r", "Daily routine"),
@@ -55,20 +62,43 @@ def _section_sequence(doc_type: str, method: str, themes: list[dict]) -> list[tu
 
 
 def _compute_figure_numbers(sections_seq: list, figures: list[dict], num_mode: str) -> dict[str, str]:
+    sorted_figs = sorted(figures, key=lambda f: (f.get("order") or 0, f.get("id") or 0))
     counts = {"figure": 0, "table": 0, "equation": 0}
     labels: dict[str, str] = {}
+    assigned_ids: set[int] = set()
     by_chap = num_mode == "chap"
+
     for si, (s_key, _s_title, _subs) in enumerate(sections_seq, start=1):
         if by_chap:
             counts = {"figure": 0, "table": 0, "equation": 0}
-        sec_figs = [f for f in figures if f.get("section_key") == s_key]
+        sec_figs = [
+            f
+            for f in sorted_figs
+            if (f.get("section_key") or "") == s_key
+            or (f.get("section_key") or "").startswith(f"{s_key}.")
+        ]
         for f in sec_figs:
+            assigned_ids.add(id(f))
             kind = f.get("kind", "figure")
             counts[kind] = counts.get(kind, 0) + 1
             prefix = kind.capitalize()
             num_str = f"{si}.{counts[kind]}" if by_chap else str(counts[kind])
             key = f.get("ref_key") or f"o{f['id']}"
             labels[key] = f"{prefix} {num_str}"
+
+    orphaned = [f for f in sorted_figs if id(f) not in assigned_ids]
+    if orphaned:
+        if by_chap:
+            counts = {"figure": 0, "table": 0, "equation": 0}
+        orphan_si = len(sections_seq) + 1
+        for f in orphaned:
+            kind = f.get("kind", "figure")
+            counts[kind] = counts.get(kind, 0) + 1
+            prefix = kind.capitalize()
+            num_str = f"{orphan_si}.{counts[kind]}" if by_chap else str(counts[kind])
+            key = f.get("ref_key") or f"o{f['id']}"
+            labels[key] = f"{prefix} {num_str}"
+
     return labels
 
 
@@ -107,6 +137,16 @@ def _resolve_inline(text: str, fig_labels: dict[str, str], ref_map: dict[str, di
         text,
     )
     return text
+
+
+def _md_cell(val: object) -> str:
+    return (
+        str("" if val is None else val)
+        .replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("|", "\\|")
+    )
 
 
 def export_markdown_doc(project: dict, sections: list[dict], figures: list[dict], references: list[dict]) -> str:
@@ -157,8 +197,31 @@ def export_markdown_doc(project: dict, sections: list[dict], figures: list[dict]
                     lab = fig_labels.get(fid, "[missing]")
                     if obj and obj.get("kind") == "equation":
                         lines.append(f"$$\n{obj.get('caption', '')}\n$$ ({lab.split(' ')[-1]})")
-                    elif obj:
+                    elif obj and obj.get("kind") == "table":
                         lines.append(f"**{lab}.** {obj.get('caption', '')}")
+                        data = obj.get("data_json") or {}
+                        cols = data.get("cols") or []
+                        rows = data.get("rows") if isinstance(data.get("rows"), list) else []
+                        if cols:
+                            lines.append("")
+                            lines.append("| " + " | ".join(_md_cell(c) for c in cols) + " |")
+                            lines.append("| " + " | ".join("---" for _ in cols) + " |")
+                            for row_vals in rows:
+                                row_list = list(row_vals) if isinstance(row_vals, (list, tuple)) else []
+                                padded = [row_list[i] if i < len(row_list) else "" for i in range(len(cols))]
+                                lines.append("| " + " | ".join(_md_cell(c) for c in padded) + " |")
+                    elif obj:
+                        data = obj.get("data_json") or {}
+                        cap = obj.get("caption", "")
+                        img_name = data.get("image_filename")
+                        if img_name:
+                            lines.append(f"![{cap}]({img_name})")
+                            lines.append("")
+                            lines.append(f"**{lab}.** {cap}")
+                        else:
+                            lines.append(f"**{lab}.** {cap}")
+                            lines.append("")
+                            lines.append("_[Figure placeholder]_")
                     else:
                         lines.append("[missing object]")
                 else:
@@ -207,6 +270,32 @@ def _set_cell_borders(cell, style: str, is_header: bool, is_last: bool):
     tcPr.append(tcBorders)
 
 
+MARGIN_MIN = 0.25
+MARGIN_MAX = 3.0
+
+
+def _parse_margin_opt(raw: object) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return None
+        raw = s
+    try:
+        val = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val):
+        return None
+    return max(MARGIN_MIN, min(MARGIN_MAX, val))
+
+
+def _parse_margin(raw: object, default: float = 1.25) -> float:
+    parsed = _parse_margin_opt(raw)
+    return default if parsed is None else parsed
+
+
 def export_docx_bytes(project: dict, sections: list[dict], figures: list[dict], references: list[dict]) -> bytes:
     tpl = project.get("template_json") or {}
     font_name = tpl.get("font") or "Times New Roman"
@@ -214,7 +303,11 @@ def export_docx_bytes(project: dict, sections: list[dict], figures: list[dict], 
         font_name = "Georgia"
     font_size = float(tpl.get("size") or 12)
     lh = float(tpl.get("lh") or 1.5)
-    margin = float(tpl.get("margin") or 1.25)
+    base_margin = _parse_margin(tpl.get("margin"), 1.25)
+    m_top = _parse_margin(tpl.get("margin_top"), base_margin)
+    m_bottom = _parse_margin(tpl.get("margin_bottom"), base_margin)
+    m_left = _parse_margin(tpl.get("margin_left"), base_margin)
+    m_right = _parse_margin(tpl.get("margin_right"), base_margin)
     ps = float(tpl.get("ps") or 6)
     cite_style = tpl.get("cite", "ay")
     num_mode = tpl.get("num", "doc")
@@ -223,10 +316,10 @@ def export_docx_bytes(project: dict, sections: list[dict], figures: list[dict], 
 
     doc = Document()
     for s in doc.sections:
-        s.top_margin = Inches(margin)
-        s.bottom_margin = Inches(margin)
-        s.left_margin = Inches(margin)
-        s.right_margin = Inches(margin)
+        s.top_margin = Inches(m_top)
+        s.bottom_margin = Inches(m_bottom)
+        s.left_margin = Inches(m_left)
+        s.right_margin = Inches(m_right)
 
     normal = doc.styles["Normal"]
     normal.font.name = font_name
@@ -311,24 +404,62 @@ def export_docx_bytes(project: dict, sections: list[dict], figures: list[dict], 
                         cr = cap_p.add_run(f"{lab}. {obj.get('caption', '')}")
                         cr.bold = True
                         data = obj.get("data_json") or {}
-                        cols = data.get("cols") or ["Group", "n", "Mean"]
-                        rows = data.get("rows") or [["Sample A", "12", "3.4"], ["Sample B", "12", "2.9"]]
+                        raw_cols = data.get("cols")
+                        if not raw_cols:
+                            cols = ["Group", "n", "Mean"]
+                            rows = (
+                                list(data["rows"])
+                                if isinstance(data.get("rows"), list)
+                                else [["Sample A", "12", "3.4"], ["Sample B", "12", "2.9"]]
+                            )
+                        else:
+                            cols = list(raw_cols)
+                            rows = list(data["rows"]) if isinstance(data.get("rows"), list) else []
                         tbl = doc.add_table(rows=1 + len(rows), cols=len(cols))
                         for ci, c_name in enumerate(cols):
                             cell = tbl.rows[0].cells[ci]
-                            cell.text = str(c_name)
+                            cell.text = "" if c_name is None else str(c_name)
                             if cell.paragraphs and cell.paragraphs[0].runs:
                                 cell.paragraphs[0].runs[0].bold = True
                             _set_cell_borders(cell, table_style, True, len(rows) == 0)
                         for ri, row_vals in enumerate(rows):
+                            vals = list(row_vals) if isinstance(row_vals, (list, tuple)) else []
                             for ci in range(len(cols)):
                                 cell = tbl.rows[ri + 1].cells[ci]
-                                cell.text = str(row_vals[ci] if ci < len(row_vals) else "")
+                                val = vals[ci] if ci < len(vals) else ""
+                                cell.text = "" if val is None else str(val)
                                 _set_cell_borders(cell, table_style, False, ri == len(rows) - 1)
                     else:
+                        data = obj.get("data_json") or {}
+                        img_path_str = data.get("image_path")
+                        img_filename = data.get("image_filename") or (
+                            Path(img_path_str).name if img_path_str else ""
+                        )
                         box_p = doc.add_paragraph()
                         box_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        box_p.add_run("[Figure placeholder]")
+                        added_pic = False
+                        if img_path_str:
+                            img_path = Path(img_path_str)
+                            if img_path.is_file():
+                                pic_width = Inches(min(5.2, max(2.0, 8.5 - m_left - m_right)))
+                                try:
+                                    box_p.add_run().add_picture(str(img_path), width=pic_width)
+                                    added_pic = True
+                                except (
+                                    UnrecognizedImageError,
+                                    InvalidImageStreamError,
+                                    UnexpectedEndOfFileError,
+                                    OSError,
+                                    ValueError,
+                                ):
+                                    box_p.clear()
+                                    box_p.add_run(f"[Figure image: {img_filename or 'image'}]")
+                                    added_pic = True
+                        if not added_pic:
+                            if img_path_str or img_filename:
+                                box_p.add_run(f"[Figure image: {img_filename or 'image'}]")
+                            else:
+                                box_p.add_run("[Figure placeholder]")
                         cap_p = doc.add_paragraph()
                         cap_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                         cr = cap_p.add_run(f"{lab}. {obj.get('caption', '')}")

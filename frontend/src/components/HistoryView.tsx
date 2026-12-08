@@ -21,13 +21,17 @@ export default function HistoryView({
   sections,
   textMap,
   onReload,
+  onBeforeSave,
   toast,
+  embedded = false,
 }: {
   detail: ProjectDetail;
   sections: SectionDef[];
   textMap: Record<string, string>;
   onReload: () => Promise<void>;
+  onBeforeSave?: () => Promise<void>;
   toast: (msg: string) => void;
+  embedded?: boolean;
 }) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [label, setLabel] = useState('');
@@ -48,6 +52,7 @@ export default function HistoryView({
   async function saveNamed() {
     setBusy(true);
     try {
+      if (onBeforeSave) await onBeforeSave();
       await api.createVersion(detail.project.id, {
         label: label.trim() || 'Saved by you',
         auto: false,
@@ -66,6 +71,7 @@ export default function HistoryView({
     if (!selected) return;
     setBusy(true);
     try {
+      if (onBeforeSave) await onBeforeSave();
       await api.restoreVersion(detail.project.id, selected.id);
       setSelectedIdx(0);
       await onReload();
@@ -82,10 +88,21 @@ export default function HistoryView({
 
   return (
     <div>
-      <h1>History</h1>
-      <p className="hint">
-        Versions save automatically while you write, and up to 60 snapshots are kept. Restoring never erases anything: your current text is saved first.
-      </p>
+      {embedded ? (
+        <>
+          <h2>Version history</h2>
+          <p className="tag" style={{ marginBottom: 14 }}>
+            Snapshots save automatically while you write (up to 60 kept). Restoring always saves your current text first.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1>History</h1>
+          <p className="hint">
+            Versions save automatically while you write, and up to 60 snapshots are kept. Restoring never erases anything: your current text is saved first.
+          </p>
+        </>
+      )}
 
       <div className="row" style={{ marginBottom: 20 }}>
         <input
@@ -95,7 +112,7 @@ export default function HistoryView({
           placeholder="Name this version (optional)"
           aria-label="Version name"
         />
-        <button type="button" className="b" onClick={saveNamed} disabled={busy}>
+        <button type="button" className="b sm" onClick={saveNamed} disabled={busy}>
           Save version
         </button>
       </div>
@@ -104,7 +121,7 @@ export default function HistoryView({
         <div className="note-bar">No versions recorded yet. Save one above.</div>
       ) : (
         <div className="vl">
-          <div>
+          <div className="card" style={{ padding: 6 }}>
             {versions.map((v, idx) => {
               const vm = snapshotToMap(v);
               const words = Object.values(vm).reduce((acc, t) => acc + wordCount(t), 0);
@@ -132,7 +149,7 @@ export default function HistoryView({
                   Changes from “{selected.label}” to now
                 </div>
                 {diffs.length === 0 ? (
-                  <div className="tag">No differences. This version matches your current text.</div>
+                  <div className="card tag">No differences. This version matches your current text.</div>
                 ) : (
                   diffs.map((d) => {
                     const parts = computeWordDiff(snapMap[d.key] || '', textMap[d.key] || '');

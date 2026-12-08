@@ -71,6 +71,10 @@ class FigureIn(BaseModel):
     order: int = 0
 
 
+class FigureReorderIn(BaseModel):
+    ordered_ids: list[int]
+
+
 class ReferenceIn(BaseModel):
     cite_key: str = ""
     authors: str

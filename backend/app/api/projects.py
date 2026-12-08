@@ -1,7 +1,9 @@
+import contextlib
 import json
 import re
 import time
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import PlainTextResponse
@@ -25,6 +27,7 @@ from app.schemas.project import (
     BibtexImportIn,
     DiscussMessageIn,
     FigureIn,
+    FigureReorderIn,
     FileAnalysisUpdate,
     ProjectCreate,
     ProjectOut,
@@ -46,10 +49,17 @@ from app.services.ai import (
     get_discuss_questions,
     screen_titles,
 )
-from app.services.exporter import export_docx_bytes, export_markdown_doc
+from app.services.exporter import (
+    _parse_margin,
+    _parse_margin_opt,
+    export_docx_bytes,
+    export_markdown_doc,
+)
 from app.services.parser import extract_file_lines, infer_section_hint
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+MARGIN_SIDES = ("margin_top", "margin_bottom", "margin_left", "margin_right")
 
 DEFAULT_TEMPLATE = {
     "name": "Thesis standard",
@@ -57,6 +67,10 @@ DEFAULT_TEMPLATE = {
     "size": 12,
     "lh": "1.5",
     "margin": "1.25",
+    "margin_top": "1.25",
+    "margin_bottom": "1.25",
+    "margin_left": "1.25",
+    "margin_right": "1.25",
     "ps": "6",
     "num": "doc",
     "tb": "academic",
@@ -68,6 +82,52 @@ DEFAULT_TEMPLATE = {
     "author": "",
     "version": "1.0",
 }
+
+
+def _format_margin(val: float) -> str:
+    rounded = round(val, 2)
+    formatted = f"{rounded:.2f}".rstrip("0").rstrip(".")
+    return formatted or "0"
+
+
+def normalize_template_json(raw_tpl: dict | None, prev_tpl: dict | None = None) -> dict:
+    raw = raw_tpl if isinstance(raw_tpl, dict) else {}
+
+    if prev_tpl is None:
+        merged = {**DEFAULT_TEMPLATE, **raw}
+        base_margin = _parse_margin(raw.get("margin"), 1.25)
+        for side in MARGIN_SIDES:
+            side_val = _parse_margin(raw.get(side), base_margin) if side in raw else base_margin
+            merged[side] = _format_margin(side_val)
+    else:
+        existing = normalize_template_json(prev_tpl)
+        merged = {**existing, **raw}
+        existing_base = _parse_margin(existing.get("margin"), 1.25)
+        parsed_incoming_margin = _parse_margin_opt(raw.get("margin")) if "margin" in raw else None
+        base_margin = existing_base if parsed_incoming_margin is None else parsed_incoming_margin
+        has_any_side = any(side in raw for side in MARGIN_SIDES)
+        margin_changed = (
+            parsed_incoming_margin is not None
+            and _format_margin(parsed_incoming_margin) != existing["margin"]
+        )
+
+        if parsed_incoming_margin is not None and not has_any_side:
+            formatted_base = _format_margin(base_margin)
+            for side in MARGIN_SIDES:
+                merged[side] = formatted_base
+        else:
+            for side in MARGIN_SIDES:
+                side_fallback = (
+                    base_margin
+                    if margin_changed
+                    else _parse_margin(existing.get(side), base_margin)
+                )
+                side_val = _parse_margin(raw.get(side), side_fallback) if side in raw else side_fallback
+                merged[side] = _format_margin(side_val)
+
+    side_vals = [merged[side] for side in MARGIN_SIDES]
+    merged["margin"] = side_vals[0] if len(set(side_vals)) == 1 else merged["margin_top"]
+    return merged
 
 DEFAULT_THEMES = [
     {"key": "a", "title": "Devices and access"},
@@ -93,7 +153,7 @@ def _loads(raw: str | None, fallback):
 
 
 def _project_out(project: Project) -> dict:
-    tpl = {**DEFAULT_TEMPLATE, **_loads(project.template_json, {})}
+    tpl = normalize_template_json(_loads(project.template_json, {}))
     plan = _loads(project.plan_json, [])
     themes = _loads(project.themes_json, DEFAULT_THEMES)
     return {
@@ -125,15 +185,44 @@ def _file_out(f: SourceFile) -> dict:
     }
 
 
-def _figure_out(f: Figure) -> dict:
+VALID_FIGURE_KINDS = {"figure", "table", "equation"}
+IMAGE_KEYS = {"image_path", "image_filename", "image_mime", "image_updated_at"}
+EXT_TO_MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+}
+MAX_FIGURE_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def _safe_unlink_upload(path_str: str | None) -> None:
+    if not path_str:
+        return
+    with contextlib.suppress(OSError):
+        upload_root = Path(settings.upload_dir).resolve()
+        resolved = Path(path_str).resolve()
+        if resolved.is_relative_to(upload_root) and resolved.is_file():
+            resolved.unlink(missing_ok=True)
+
+
+def _figure_out(f: Figure, *, include_image_path: bool = False) -> dict:
+    raw_data = _loads(f.data_json, {})
+    data = raw_data if isinstance(raw_data, dict) else {}
+    has_image = bool(data.get("image_path"))
+    sanitized = dict(data) if include_image_path else {k: v for k, v in data.items() if k != "image_path"}
     return {
         "id": f.id,
         "ref_key": f.ref_key or f"o{f.id}",
         "kind": f.kind,
         "section_key": f.section_key,
         "caption": f.caption,
-        "data_json": _loads(f.data_json, {}),
+        "data_json": sanitized,
         "order": f.order,
+        "has_image": has_image,
+        "image_url": f"/api/projects/{f.project_id}/figures/{f.id}/image" if has_image else None,
     }
 
 
@@ -152,7 +241,10 @@ def _ref_out(r: Reference) -> dict:
 @router.post("", response_model=ProjectOut)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     title = payload.title.strip() or "Untitled project"
-    tpl = {**DEFAULT_TEMPLATE, **(payload.template_json or {}), "title": payload.template_json.get("title") or title}
+    raw_tpl = dict(payload.template_json or {})
+    if not raw_tpl.get("title"):
+        raw_tpl["title"] = title
+    tpl = normalize_template_json(raw_tpl)
     themes = payload.themes_json or DEFAULT_THEMES
     plan = build_research_plan(title, payload.topic, payload.doc_type, payload.method, 0)
     project = Project(
@@ -326,7 +418,8 @@ def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depend
     if payload.method is not None:
         project.method = payload.method
     if payload.template_json is not None:
-        cur_tpl = {**DEFAULT_TEMPLATE, **_loads(project.template_json, {}), **payload.template_json}
+        existing_tpl = normalize_template_json(_loads(project.template_json, {}))
+        cur_tpl = normalize_template_json(payload.template_json, prev_tpl=existing_tpl)
         project.template_json = json.dumps(cur_tpl)
     if payload.plan_json is not None:
         project.plan_json = json.dumps(payload.plan_json)
@@ -653,49 +746,267 @@ def delete_file(project_id: int, file_id: int, db: Session = Depends(get_db), us
 
 
 @router.post("/{project_id}/figures")
-def create_figure(project_id: int, payload: FigureIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def create_figure(
+    project_id: int,
+    payload: FigureIn,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
     _owned_project(project_id, db, user)
+    if payload.kind not in VALID_FIGURE_KINDS:
+        raise HTTPException(status_code=400, detail="Invalid figure kind")
+
+    incoming = payload.data_json if isinstance(payload.data_json, dict) else {}
+    clean_data = {k: v for k, v in incoming.items() if k not in IMAGE_KEYS and k != "clear_image"}
+
+    ref_key = payload.ref_key.strip()
+    if not ref_key:
+        prefix = {"figure": "f", "table": "t", "equation": "e"}[payload.kind]
+        existing_keys = {
+            row[0]
+            for row in db.query(Figure.ref_key).filter(Figure.project_id == project_id).all()
+            if row[0]
+        }
+        n = 1
+        while f"{prefix}{n}" in existing_keys:
+            n += 1
+        ref_key = f"{prefix}{n}"
+
+    order = payload.order
+    if order <= 0:
+        existing_orders = [
+            row[0]
+            for row in db.query(Figure.order).filter(Figure.project_id == project_id).all()
+            if row[0] is not None
+        ]
+        max_order = max(existing_orders, default=0)
+        order = max(0, max_order) + 1
+
     f = Figure(
         project_id=project_id,
-        ref_key=payload.ref_key,
+        ref_key=ref_key,
         kind=payload.kind,
         section_key=payload.section_key,
         caption=payload.caption,
-        data_json=json.dumps(payload.data_json),
-        order=payload.order,
+        data_json=json.dumps(clean_data),
+        order=order,
     )
     db.add(f)
     db.commit()
     db.refresh(f)
-    if not f.ref_key:
-        f.ref_key = f"o{f.id}"
-        db.commit()
     return _figure_out(f)
 
 
+@router.post("/{project_id}/figures/reorder")
+def reorder_figures(
+    project_id: int,
+    payload: FigureReorderIn,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    _owned_project(project_id, db, user)
+    figs = (
+        db.query(Figure)
+        .filter(Figure.project_id == project_id)
+        .order_by(Figure.order.asc(), Figure.id.asc())
+        .all()
+    )
+    by_id = {f.id: f for f in figs}
+    seen: set[int] = set()
+    next_order = 1
+    for fid in payload.ordered_ids:
+        if fid in by_id and fid not in seen:
+            by_id[fid].order = next_order
+            seen.add(fid)
+            next_order += 1
+    for f in figs:
+        if f.id not in seen:
+            f.order = next_order
+            next_order += 1
+    db.commit()
+    updated = (
+        db.query(Figure)
+        .filter(Figure.project_id == project_id)
+        .order_by(Figure.order.asc(), Figure.id.asc())
+        .all()
+    )
+    return [_figure_out(f) for f in updated]
+
+
 @router.put("/{project_id}/figures/{figure_id}")
-def update_figure(project_id: int, figure_id: int, payload: FigureIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_figure(
+    project_id: int,
+    figure_id: int,
+    payload: FigureIn,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    _owned_project(project_id, db, user)
+    if payload.kind not in VALID_FIGURE_KINDS:
+        raise HTTPException(status_code=400, detail="Invalid figure kind")
+    f = db.query(Figure).filter(Figure.project_id == project_id, Figure.id == figure_id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Figure not found")
+
+    raw_existing = _loads(f.data_json, {})
+    existing = raw_existing if isinstance(raw_existing, dict) else {}
+    incoming = payload.data_json if isinstance(payload.data_json, dict) else {}
+    clear_image = bool(incoming.get("clear_image"))
+
+    next_data = {k: v for k, v in incoming.items() if k not in IMAGE_KEYS and k != "clear_image"}
+    if clear_image:
+        _safe_unlink_upload(existing.get("image_path"))
+    else:
+        for k in IMAGE_KEYS:
+            if k in existing:
+                next_data[k] = existing[k]
+
+    if payload.ref_key.strip():
+        f.ref_key = payload.ref_key.strip()
+    f.kind = payload.kind
+    f.section_key = payload.section_key
+    f.caption = payload.caption
+    f.data_json = json.dumps(next_data)
+    if payload.order > 0:
+        f.order = payload.order
+    db.commit()
+    db.refresh(f)
+    return _figure_out(f)
+
+
+@router.post("/{project_id}/figures/{figure_id}/image")
+async def upload_figure_image(
+    project_id: int,
+    figure_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    file: Annotated[UploadFile, File()],
+):
     _owned_project(project_id, db, user)
     f = db.query(Figure).filter(Figure.project_id == project_id, Figure.id == figure_id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Figure not found")
-    if payload.ref_key:
-        f.ref_key = payload.ref_key
-    f.kind = payload.kind
-    f.section_key = payload.section_key
-    f.caption = payload.caption
-    f.data_json = json.dumps(payload.data_json)
-    f.order = payload.order
+
+    raw_name = Path(file.filename or "").name
+    ext = Path(raw_name).suffix.lower()
+    if ext not in EXT_TO_MIME:
+        raise HTTPException(status_code=400, detail="Unsupported image format")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+    if len(content) > MAX_FIGURE_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds 10 MB limit")
+
+    stem = re.sub(r"[^a-zA-Z0-9._\-]+", "_", Path(raw_name).stem).strip("._") or "figure"
+    safe_name = f"{stem}{ext}"
+    image_mime = EXT_TO_MIME[ext]
+
+    fig_dir = Path(settings.upload_dir).resolve() / str(project_id) / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    ts_ms = int(time.time() * 1000)
+    dest = (fig_dir / f"{figure_id}_{ts_ms}_{safe_name}").resolve()
+    if not dest.is_relative_to(fig_dir):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    dest.write_bytes(content)
+
+    raw_existing = _loads(f.data_json, {})
+    existing = raw_existing if isinstance(raw_existing, dict) else {}
+    old_path = existing.get("image_path")
+    if old_path:
+        with contextlib.suppress(OSError):
+            if Path(old_path).resolve() != dest:
+                _safe_unlink_upload(old_path)
+
+    existing["image_path"] = str(dest)
+    existing["image_filename"] = safe_name
+    existing["image_mime"] = image_mime
+    existing["image_updated_at"] = ts_ms
+    f.data_json = json.dumps(existing)
     db.commit()
+    db.refresh(f)
+    return _figure_out(f)
+
+
+@router.get("/{project_id}/figures/{figure_id}/image")
+def get_figure_image(
+    project_id: int,
+    figure_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    _owned_project(project_id, db, user)
+    f = db.query(Figure).filter(Figure.project_id == project_id, Figure.id == figure_id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Figure not found")
+
+    raw_data = _loads(f.data_json, {})
+    data = raw_data if isinstance(raw_data, dict) else {}
+    image_path = data.get("image_path")
+    if not image_path:
+        raise HTTPException(status_code=404, detail="Figure image not found")
+
+    upload_root = Path(settings.upload_dir).resolve()
+    try:
+        resolved = Path(image_path).resolve()
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="Figure image not found") from exc
+
+    if not resolved.is_relative_to(upload_root) or not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Figure image not found")
+
+    ext = resolved.suffix.lower()
+    media_type = EXT_TO_MIME.get(ext, "application/octet-stream")
+    headers = {
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if ext == ".svg":
+        raw_fn = str(data.get("image_filename") or resolved.name)
+        safe_fn = re.sub(r"[^a-zA-Z0-9._\-]+", "_", Path(raw_fn).name) or "figure.svg"
+        headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        headers["Content-Disposition"] = f'attachment; filename="{safe_fn}"'
+
+    return Response(content=resolved.read_bytes(), media_type=media_type, headers=headers)
+
+
+@router.delete("/{project_id}/figures/{figure_id}/image")
+def delete_figure_image(
+    project_id: int,
+    figure_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    _owned_project(project_id, db, user)
+    f = db.query(Figure).filter(Figure.project_id == project_id, Figure.id == figure_id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Figure not found")
+
+    raw_existing = _loads(f.data_json, {})
+    existing = raw_existing if isinstance(raw_existing, dict) else {}
+    _safe_unlink_upload(existing.get("image_path"))
+    for k in IMAGE_KEYS:
+        existing.pop(k, None)
+    f.data_json = json.dumps(existing)
+    db.commit()
+    db.refresh(f)
     return _figure_out(f)
 
 
 @router.delete("/{project_id}/figures/{figure_id}")
-def delete_figure(project_id: int, figure_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_figure(
+    project_id: int,
+    figure_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
     _owned_project(project_id, db, user)
     f = db.query(Figure).filter(Figure.project_id == project_id, Figure.id == figure_id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Figure not found")
+    raw_existing = _loads(f.data_json, {})
+    if isinstance(raw_existing, dict):
+        _safe_unlink_upload(raw_existing.get("image_path"))
     db.delete(f)
     db.commit()
     return {"ok": True}
@@ -875,7 +1186,7 @@ def export_docx(project_id: int, db: Session = Depends(get_db), user: User = Dep
     data = export_docx_bytes(
         project=_project_out(project),
         sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain} for s in sections],
-        figures=[_figure_out(f) for f in figures],
+        figures=[_figure_out(f, include_image_path=True) for f in figures],
         references=[_ref_out(r) for r in refs],
     )
     safe_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", project.title).strip("_") or "paperwise"

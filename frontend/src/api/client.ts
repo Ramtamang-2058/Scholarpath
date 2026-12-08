@@ -14,6 +14,9 @@ import type {
 
 const BASE = import.meta.env.VITE_API_BASE || '/api';
 
+const figureImagePromiseCache = new Map<string, Promise<string>>();
+const figureImageBlobUrls = new Map<string, string>();
+
 export function getToken() {
   return localStorage.getItem('sp_token');
 }
@@ -22,6 +25,9 @@ export function setToken(t: string) {
 }
 export function clearToken() {
   localStorage.removeItem('sp_token');
+  figureImageBlobUrls.forEach((url) => URL.revokeObjectURL(url));
+  figureImageBlobUrls.clear();
+  figureImagePromiseCache.clear();
 }
 
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -97,6 +103,41 @@ export const api = {
     req<Figure>(`/projects/${id}/figures/${fid}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteFigure: (id: number, fid: number) =>
     req<{ ok: boolean }>(`/projects/${id}/figures/${fid}`, { method: 'DELETE' }),
+  uploadFigureImage: async (projectId: number, figureId: number, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<Figure>(`/projects/${projectId}/figures/${figureId}/image`, { method: 'POST', body: fd });
+  },
+  deleteFigureImage: (projectId: number, figureId: number) =>
+    req<Figure>(`/projects/${projectId}/figures/${figureId}/image`, { method: 'DELETE' }),
+  fetchFigureImageBlobUrl: (projectId: number, figureId: number, versionTag?: number | string): Promise<string> => {
+    const cacheKey = `${projectId}:${figureId}:${versionTag ?? ''}`;
+    const existing = figureImagePromiseCache.get(cacheKey);
+    if (existing) return existing;
+    const promise = (async () => {
+      const token = getToken();
+      const res = await fetch(`${BASE}/projects/${projectId}/figures/${figureId}/image`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        throw new Error(`Could not load figure image (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      figureImageBlobUrls.set(cacheKey, url);
+      return url;
+    })().catch((err) => {
+      figureImagePromiseCache.delete(cacheKey);
+      throw err;
+    });
+    figureImagePromiseCache.set(cacheKey, promise);
+    return promise;
+  },
+  reorderFigures: (projectId: number, orderedIds: number[]) =>
+    req<Figure[]>(`/projects/${projectId}/figures/reorder`, {
+      method: 'POST',
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    }),
 
   createReference: (id: number, body: Partial<Reference>) =>
     req<Reference>(`/projects/${id}/references`, { method: 'POST', body: JSON.stringify(body) }),

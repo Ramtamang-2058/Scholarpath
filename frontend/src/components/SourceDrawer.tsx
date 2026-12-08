@@ -32,9 +32,9 @@ export default function SourceDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="dr" role="dialog" aria-label={`Source: ${data.filename}`}>
+      <div className="dr" role="dialog" aria-modal="true" aria-label={`Source: ${data.filename}`}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div style={{ font: '500 24px var(--serif)', overflowWrap: 'anywhere' }}>{data.filename}</div>
+          <div style={{ font: '500 22px var(--serif)', overflowWrap: 'anywhere' }}>{data.filename}</div>
           <button type="button" className="g sm" onClick={onClose}>Close</button>
         </div>
         <div className="tag" style={{ margin: '8px 0 16px' }}>

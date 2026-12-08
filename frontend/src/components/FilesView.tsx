@@ -9,11 +9,13 @@ export default function FilesView({
   onReload,
   onOpenFile,
   toast,
+  embedded = false,
 }: {
   detail: ProjectDetail;
   onReload: () => Promise<void>;
   onOpenFile: (fileId: number) => void;
   toast: (msg: string) => void;
+  embedded?: boolean;
 }) {
   const [confirmTrashId, setConfirmTrashId] = useState<number | null>(null);
   const [confirmPermId, setConfirmPermId] = useState<number | null>(null);
@@ -71,10 +73,21 @@ export default function FilesView({
     <div>
       <div className="top">
         <div>
-          <h1>Files ({active.length})</h1>
-          <p className="hint">
-            Organized by section. Upload PDF, DOCX, TXT, MD, or CSV files for line-level AI grounding.
-          </p>
+          {embedded ? (
+            <>
+              <h2>Indexed source files ({active.length})</h2>
+              <p className="tag" style={{ margin: 0 }}>
+                Upload PDF, DOCX, TXT, MD, or CSV files for line-level AI grounding.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1>Files ({active.length})</h1>
+              <p className="hint">
+                Organized by section. Upload PDF, DOCX, TXT, MD, or CSV files for line-level AI grounding.
+              </p>
+            </>
+          )}
         </div>
         <div className="row">
           <select aria-label="Target folder" value={sectionHint} onChange={(e) => setSectionHint(e.target.value)}>
@@ -83,8 +96,8 @@ export default function FilesView({
             <option value="Methods">Methods</option>
             <option value="Findings">Findings</option>
           </select>
-          <label className="b" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
-            {uploading ? 'Indexing…' : 'Upload file'}
+          <label className="b sm" style={{ cursor: 'pointer' }}>
+            {uploading ? 'Indexing…' : '+ Upload file'}
             <input
               type="file"
               style={{ display: 'none' }}
@@ -99,7 +112,7 @@ export default function FilesView({
         </div>
       </div>
 
-      <div className="tree">
+      <div className="card tree" style={{ padding: '4px 18px' }}>
         {FOLDERS.map((folder) => {
           const list = folderFiles(folder);
           if (folder === 'General' && list.length === 0) return null;
@@ -128,7 +141,7 @@ export default function FilesView({
                             </button>
                           )}
                           {confirmTrashId !== f.id && (
-                            <button type="button" className="g sm" onClick={() => setConfirmTrashId(f.id)}>
+                            <button type="button" className="g sm danger" onClick={() => setConfirmTrashId(f.id)}>
                               Delete
                             </button>
                           )}
@@ -151,7 +164,7 @@ export default function FilesView({
                   ))
                 )}
                 {folder === 'Literature review' && (
-                  <div className="tag fr">Charts and data tables stay in Findings.</div>
+                  <div className="subtle fr">Charts and data tables belong in Findings/Results.</div>
                 )}
               </div>
             </details>
@@ -174,7 +187,7 @@ export default function FilesView({
                     <button type="button" className="g sm" onClick={() => restore(f.id)}>
                       Restore
                     </button>
-                    <button type="button" className="g sm" onClick={() => deleteForever(f.id)}>
+                    <button type="button" className="g sm danger" onClick={() => deleteForever(f.id)}>
                       {confirmPermId === f.id ? 'Confirm: delete forever' : 'Delete forever'}
                     </button>
                   </div>

@@ -23,6 +23,10 @@ export type TemplateConfig = {
   size: number;
   lh: string;
   margin: string;
+  margin_top?: string;
+  margin_bottom?: string;
+  margin_left?: string;
+  margin_right?: string;
   ps: string;
   num: 'doc' | 'chap';
   tb: 'academic' | 'grid' | 'minimal';
@@ -96,14 +100,26 @@ export type SourceFile = {
   created_at?: string;
 };
 
+export type FigureData = {
+  cols?: string[];
+  rows?: string[][];
+  note?: string;
+  image_filename?: string;
+  image_mime?: string;
+  image_updated_at?: number;
+  clear_image?: boolean;
+};
+
 export type Figure = {
   id: number;
   ref_key: string;
   kind: 'figure' | 'table' | 'equation';
   section_key: string;
   caption: string;
-  data_json: { cols?: string[]; rows?: string[][]; note?: string };
+  data_json: FigureData;
   order: number;
+  has_image?: boolean;
+  image_url?: string | null;
 };
 
 export type Reference = {

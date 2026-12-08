@@ -15,10 +15,86 @@ export const FONT_STACKS: Record<string, string> = {
   'Instrument Sans': '"Instrument Sans", system-ui, sans-serif',
 };
 
+export const MARGIN_MIN = 0.25;
+export const MARGIN_MAX = 3.0;
+
+export function clampMargin(raw: unknown, fallback = 1.25): number {
+  const safeFallback =
+    typeof fallback === 'number' && Number.isFinite(fallback)
+      ? Math.round(Math.min(MARGIN_MAX, Math.max(MARGIN_MIN, fallback)) * 100) / 100
+      : 1.25;
+  if (raw === null || raw === undefined || typeof raw === 'boolean') {
+    return safeFallback;
+  }
+  if (typeof raw === 'string' && raw.trim() === '') {
+    return safeFallback;
+  }
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) {
+    return safeFallback;
+  }
+  const clamped = Math.min(MARGIN_MAX, Math.max(MARGIN_MIN, num));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function formatMargin(val: number): string {
+  const clamped = clampMargin(val, 1.25);
+  return String(Number(clamped.toFixed(2)));
+}
+
+export function resolveMargins(tpl?: Partial<TemplateConfig>): {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+} {
+  const base = clampMargin(tpl?.margin, 1.25);
+  return {
+    top: clampMargin(tpl?.margin_top, base),
+    bottom: clampMargin(tpl?.margin_bottom, base),
+    left: clampMargin(tpl?.margin_left, base),
+    right: clampMargin(tpl?.margin_right, base),
+  };
+}
+
+export const MARGIN_PRESETS: Array<{ label: string; value: string; inches: number }> = [
+  { label: 'Narrow', value: '0.5', inches: 0.5 },
+  { label: 'Standard', value: '1', inches: 1 },
+  { label: 'Normal', value: '1.25', inches: 1.25 },
+  { label: 'Wide', value: '1.5', inches: 1.5 },
+];
+
 export const TEMPLATE_PRESETS: Record<string, Partial<TemplateConfig>> = {
-  'Thesis standard': { font: 'Times New Roman', size: 12, lh: '1.5', margin: '1.25' },
-  'Journal article': { font: 'Newsreader', size: 11, lh: '1.15', margin: '1' },
-  Report: { font: 'Instrument Sans', size: 11, lh: '1.5', margin: '1' },
+  'Thesis standard': {
+    font: 'Times New Roman',
+    size: 12,
+    lh: '1.5',
+    margin: '1.25',
+    margin_top: '1.25',
+    margin_bottom: '1.25',
+    margin_left: '1.25',
+    margin_right: '1.25',
+  },
+  'Journal article': {
+    font: 'Newsreader',
+    size: 11,
+    lh: '1.15',
+    margin: '1',
+    margin_top: '1',
+    margin_bottom: '1',
+    margin_left: '1',
+    margin_right: '1',
+  },
+  Report: {
+    font: 'Instrument Sans',
+    size: 11,
+    lh: '1.5',
+    margin: '1',
+    margin_top: '1',
+    margin_bottom: '1',
+    margin_left: '1',
+    margin_right: '1',
+  },
 };
 
 export function getSectionsForProject(
@@ -58,31 +134,32 @@ export function getSectionsForProject(
 
   if (docType === 'research_paper') {
     return [
+      { key: 'abstract', title: 'Abstract', hint: 'Write near the end (appears first on export).' },
       { key: 'intro', title: 'Introduction', hint: introHint },
       { key: 'lit', title: 'Literature review', hint: 'Papers, quotes and themes. Charts and tables belong in Findings/Results.', themes: activeThemes },
       { key: 'methods', title: 'Methods', hint: methodsHint },
       { key: 'findings', title: resultsTitle, hint: resultsHint },
       { key: 'discussion', title: 'Discussion', hint: 'Interpret findings against reviewed papers, limitations, and implications.' },
       { key: 'conclusion', title: 'Conclusion', hint: 'What the reader should take away.' },
-      { key: 'abstract', title: 'Abstract', hint: 'Write near the end (appears first on export).' },
     ];
   }
 
   if (docType === 'manuscript') {
     return [
+      { key: 'abstract', title: 'Abstract', hint: 'Structured or unstructured journal abstract (appears first on export).' },
       { key: 'intro', title: 'Introduction', hint: introHint },
       { key: 'methods', title: 'Methods', hint: methodsHint },
       { key: 'findings', title: resultsTitle, hint: resultsHint },
       { key: 'discussion', title: 'Discussion', hint: 'Interpret findings against reviewed papers, limitations, and implications.' },
       { key: 'conclusion', title: 'Conclusion', hint: 'Core contribution and practical takeaway.' },
       { key: 'declarations', title: 'Declarations', hint: 'Funding, ethics approval, competing interests, and data availability.' },
-      { key: 'abstract', title: 'Abstract', hint: 'Structured or unstructured journal abstract (appears first on export).' },
       { key: 'cover_letter', title: 'Cover letter', hint: 'Why this manuscript fits the journal scope and readership.' },
     ];
   }
 
   // thesis
   return [
+    { key: 'abstract', title: 'Abstract', hint: 'Write last; exported in the front matter.' },
     { key: 'acknowledgments', title: 'Acknowledgments', hint: 'Thank supervisors, participants, and funding bodies.' },
     { key: 'intro', title: 'Introduction', hint: introHint },
     { key: 'lit', title: 'Literature review', hint: 'Papers, quotes and themes. Charts and tables go in Findings/Results.', themes: activeThemes },
@@ -91,22 +168,44 @@ export function getSectionsForProject(
     { key: 'findings', title: resultsTitle, hint: resultsHint },
     { key: 'discussion', title: 'Discussion', hint: 'Your themes or results linked back to literature and theory.' },
     { key: 'conclusion', title: 'Conclusion and recommendations', hint: 'Final synthesis, practical recommendations, and future work.' },
-    { key: 'abstract', title: 'Abstract', hint: 'Write last; exported in the front matter.' },
     { key: 'appendices', title: 'Appendices', hint: 'Interview guides, instruments, or supplementary tables.' },
   ];
 }
 
-export function applyThemeAndTemplate(themeMode: string, tpl: TemplateConfig) {
+export function applyThemeMode(themeMode: string) {
   const root = document.documentElement;
   if (themeMode === 'auto') {
     root.removeAttribute('data-theme');
   } else {
     root.setAttribute('data-theme', themeMode);
   }
+}
+
+export function applyTemplateStyles(tpl: TemplateConfig) {
+  const root = document.documentElement;
   root.style.setProperty('--wf', FONT_STACKS[tpl.font] || FONT_STACKS.Newsreader);
   root.style.setProperty('--wsz', `${(tpl.size || 12) * 1.5}px`);
   root.style.setProperty('--wlh', String(parseFloat(tpl.lh || '1.5')));
   root.style.setProperty('--wps', `${parseFloat(tpl.ps || '6') * 1.5}px`);
+
+  const { top, bottom, left, right } = resolveMargins(tpl);
+  root.style.setProperty('--wmt', `${Math.round(top * 40)}px`);
+  root.style.setProperty('--wmb', `${Math.round(bottom * 40)}px`);
+  root.style.setProperty('--wml', `${Math.round(left * 40)}px`);
+  root.style.setProperty('--wmr', `${Math.round(right * 40)}px`);
+
+  let styleEl = document.getElementById('pw-print-page') as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'pw-print-page';
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = `@media print { @page { margin: ${top}in ${right}in ${bottom}in ${left}in; } }`;
+}
+
+export function applyThemeAndTemplate(themeMode: string, tpl: TemplateConfig) {
+  applyThemeMode(themeMode);
+  applyTemplateStyles(tpl);
 }
 
 export function escHtml(s: string): string {
@@ -203,21 +302,41 @@ export function computeFigureNumbers(
   const counts: Record<string, number> = { figure: 0, table: 0, equation: 0 };
   const map: Record<string, string> = {};
   const byChap = numMode === 'chap';
+  const sorted = [...figures].sort((a, b) => (a.order - b.order) || (a.id - b.id));
+  const assigned = new Set<number>();
+
   sections.forEach((sec, si) => {
     if (byChap) {
       counts.figure = 0;
       counts.table = 0;
       counts.equation = 0;
     }
-    figures
-      .filter((f) => f.section_key === sec.key)
+    sorted
+      .filter((f) => f.section_key === sec.key || f.section_key.startsWith(`${sec.key}.`))
       .forEach((f) => {
+        assigned.add(f.id);
         counts[f.kind] = (counts[f.kind] || 0) + 1;
         const prefix = f.kind.charAt(0).toUpperCase() + f.kind.slice(1);
         const key = f.ref_key || `o${f.id}`;
         map[key] = `${prefix} ${byChap ? `${si + 1}.` : ''}${counts[f.kind]}`;
       });
   });
+
+  const orphaned = sorted.filter((f) => !assigned.has(f.id));
+  if (orphaned.length > 0) {
+    if (byChap) {
+      counts.figure = 0;
+      counts.table = 0;
+      counts.equation = 0;
+    }
+    orphaned.forEach((f) => {
+      counts[f.kind] = (counts[f.kind] || 0) + 1;
+      const prefix = f.kind.charAt(0).toUpperCase() + f.kind.slice(1);
+      const key = f.ref_key || `o${f.id}`;
+      map[key] = `${prefix} ${byChap ? `${sections.length + 1}.` : ''}${counts[f.kind]}`;
+    });
+  }
+
   return map;
 }
 

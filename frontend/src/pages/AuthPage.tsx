@@ -28,15 +28,27 @@ export default function AuthPage({ onAuth }: { onAuth: (token: string) => Promis
 
   return (
     <div className="auth card">
-      <div className="brand" style={{ padding: 0, fontSize: 28 }}>Paperwise</div>
+      <div className="brand" style={{ padding: 0, fontSize: 26 }}>Paperwise</div>
       <p className="hint" style={{ marginTop: 6 }}>
-        A quiet, source-grounded writing workspace for professional researchers. The AI guides and verifies; you write every word.
+        A quiet, source-grounded writing workspace for researchers. AI guides and verifies; you write every word.
       </p>
-      <div className="row" style={{ marginBottom: 18 }}>
-        <button type="button" className={mode === 'login' ? 'b sm' : 'g sm'} onClick={() => setMode('login')}>
+      <div className="seg" role="tablist" aria-label="Authentication mode" style={{ marginBottom: 18 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'login'}
+          className={`seg-btn${mode === 'login' ? ' on' : ''}`}
+          onClick={() => setMode('login')}
+        >
           Sign in
         </button>
-        <button type="button" className={mode === 'register' ? 'b sm' : 'g sm'} onClick={() => setMode('register')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'register'}
+          className={`seg-btn${mode === 'register' ? ' on' : ''}`}
+          onClick={() => setMode('register')}
+        >
           Create account
         </button>
       </div>

@@ -5,11 +5,17 @@ import {
   computeFigureNumbers,
   computeOutline,
   formatCiteLabel,
+  formatMargin,
   renderMathML,
+  resolveMargins,
   type SectionDef,
   wordCount,
 } from '../lib/docEngine';
-import type { AIGuidanceResponse, ProjectDetail, SectionState } from '../lib/types';
+import type { AIGuidanceResponse, Figure, ProjectDetail, SectionState } from '../lib/types';
+import FigureImage from './FigureImage';
+import TableFigureModal from './TableFigureModal';
+
+type SelectionRange = { start: number; end: number };
 
 export default function WriteView({
   detail,
@@ -31,7 +37,7 @@ export default function WriteView({
   activeSub: string;
   setActiveSub: (sub: string) => void;
   textMap: Record<string, string>;
-  onChangeText: (key: string, title: string, next: string) => void;
+  onChangeText: (key: string, title: string, next: string, immediate?: boolean) => Promise<void> | void;
   saveStatus: string;
   onSaveVersion: () => Promise<void>;
   onReload: () => Promise<void>;
@@ -41,6 +47,7 @@ export default function WriteView({
   const { project, figures, references } = detail;
   const [hideAi, setHideAi] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [previewScope, setPreviewScope] = useState<'section' | 'full'>('section');
   const [readAll, setReadAll] = useState(false);
   const [aiTab, setAiTab] = useState<'discuss' | 'points' | 'draft'>('discuss');
   const [discussInput, setDiscussInput] = useState('');
@@ -52,8 +59,27 @@ export default function WriteView({
   const [newTheme, setNewTheme] = useState('');
   const [showAddTheme, setShowAddTheme] = useState(false);
 
+  // Modal & popover states
+  const [modalConfig, setModalConfig] = useState<{
+    mode: 'create' | 'edit';
+    initialKind?: 'figure' | 'table' | 'equation';
+    figure?: Figure | null;
+  } | null>(null);
+  const [citePopoverKey, setCitePopoverKey] = useState<string | null>(null);
+  const [citeAuthors, setCiteAuthors] = useState('');
+  const [citeYear, setCiteYear] = useState('');
+  const [citeTitle, setCiteTitle] = useState('');
+  const [citeError, setCiteError] = useState('');
+  const [citeBusy, setCiteBusy] = useState(false);
+
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const latestTextRef = useRef('');
+  const selectionRef = useRef<{ start: number; end: number; focused: boolean }>({
+    start: 0,
+    end: 0,
+    focused: false,
+  });
+  const capturedRangeRef = useRef<SelectionRange | null>(null);
 
   const hasThemes = Boolean(activeSection.themes && activeSection.themes.length > 0);
   const currentSub = hasThemes
@@ -62,9 +88,17 @@ export default function WriteView({
   const activeKey = currentSub ? `${activeSection.key}.${currentSub.key}` : activeSection.key;
   const activeTitle = currentSub ? currentSub.title : activeSection.title;
   const currentText = textMap[activeKey] || '';
+  const showCitePopover = citePopoverKey === activeKey;
+
   useEffect(() => {
     latestTextRef.current = currentText;
   }, [currentText]);
+
+  // Reset selection tracking whenever switching sections/themes
+  useEffect(() => {
+    selectionRef.current = { start: 0, end: 0, focused: false };
+    capturedRangeRef.current = null;
+  }, [activeKey]);
 
   const state: SectionState = detail.section_states[activeKey] || {
     discuss_json: [],
@@ -111,6 +145,144 @@ export default function WriteView({
       active = false;
     };
   }, [aiTab, activeKey, state.brief_finalized, state.brief_text, project.id]);
+
+  function captureSelection() {
+    const ta = editorRef.current;
+    if (!ta) return;
+    selectionRef.current = {
+      start: ta.selectionStart ?? latestTextRef.current.length,
+      end: ta.selectionEnd ?? ta.selectionStart ?? latestTextRef.current.length,
+      focused: true,
+    };
+  }
+
+  function getEffectiveRange(): SelectionRange {
+    const textLen = latestTextRef.current.length;
+    if (!selectionRef.current.focused) {
+      return { start: textLen, end: textLen };
+    }
+    const start = Math.max(0, Math.min(selectionRef.current.start, textLen));
+    const end = Math.max(start, Math.min(selectionRef.current.end, textLen));
+    return { start, end };
+  }
+
+  function snapshotSelection(): SelectionRange {
+    captureSelectionIfActive();
+    const range = getEffectiveRange();
+    capturedRangeRef.current = range;
+    return range;
+  }
+
+  function captureSelectionIfActive() {
+    const ta = editorRef.current;
+    if (ta && document.activeElement === ta) {
+      captureSelection();
+    }
+  }
+
+  async function applyInsertion(snippet: string, range: SelectionRange, immediate = false) {
+    const text = latestTextRef.current;
+    const start = Math.max(0, Math.min(range.start, text.length));
+    const end = Math.max(start, Math.min(range.end, text.length));
+    const next = text.slice(0, start) + snippet + text.slice(end);
+    latestTextRef.current = next;
+    const nextPos = start + snippet.length;
+    selectionRef.current = { start: nextPos, end: nextPos, focused: true };
+    await onChangeText(activeKey, activeTitle, next, immediate);
+    requestAnimationFrame(() => {
+      const ta = editorRef.current;
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  }
+
+  function buildOwnLineSnippet(lineText: string, text: string, start: number, end: number): string {
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const leading = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+    const trailing = after.length > 0 && !after.startsWith('\n') ? '\n' : after.length === 0 ? '\n' : '';
+    return `${leading}${lineText}${trailing}`;
+  }
+
+  async function handleInsertFromModal(refKey: string, insertBlock: boolean, insertInline: boolean) {
+    const text = latestTextRef.current;
+    const range = capturedRangeRef.current || getEffectiveRange();
+    const start = Math.max(0, Math.min(range.start, text.length));
+    const end = Math.max(start, Math.min(range.end, text.length));
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+
+    let snippet = '';
+    if (insertInline) {
+      snippet += `{{${refKey}}}`;
+    }
+    if (insertBlock) {
+      const beforeWithInline = before + snippet;
+      const leading = beforeWithInline.length > 0 && !beforeWithInline.endsWith('\n') ? '\n' : '';
+      const trailing = after.length > 0 && !after.startsWith('\n') ? '\n' : after.length === 0 ? '\n' : '';
+      snippet += `${leading}[[${refKey}]]${trailing}`;
+    }
+
+    if (snippet) {
+      await applyInsertion(snippet, { start, end }, true);
+    }
+  }
+
+  async function insertHeading() {
+    const range = snapshotSelection();
+    const snippet = buildOwnLineSnippet('## Subheading', latestTextRef.current, range.start, range.end);
+    await applyInsertion(snippet, range, false);
+  }
+
+  async function insertBlockMarker(refKey: string) {
+    const range = snapshotSelection();
+    const snippet = buildOwnLineSnippet(`[[${refKey}]]`, latestTextRef.current, range.start, range.end);
+    await applyInsertion(snippet, range, true);
+  }
+
+  async function insertInlineMarker(refKey: string) {
+    const range = snapshotSelection();
+    await applyInsertion(`{{${refKey}}}`, range, true);
+  }
+
+  async function insertCitationKey(citeKey: string) {
+    const range = capturedRangeRef.current || getEffectiveRange();
+    setCitePopoverKey(null);
+    await applyInsertion(`((${citeKey}))`, range, true);
+  }
+
+  async function quickAddReference(e: React.FormEvent) {
+    e.preventDefault();
+    if (!citeAuthors.trim() || !citeYear.trim() || !citeTitle.trim()) {
+      setCiteError('Author, year, and title are required.');
+      return;
+    }
+    setCiteError('');
+    setCiteBusy(true);
+    try {
+      const created = await api.createReference(project.id, {
+        authors: citeAuthors.trim(),
+        year: citeYear.trim(),
+        title: citeTitle.trim(),
+        venue: 'Journal',
+        doi_url: '',
+      });
+      setCiteAuthors('');
+      setCiteYear('');
+      setCiteTitle('');
+      const range = capturedRangeRef.current || getEffectiveRange();
+      setCitePopoverKey(null);
+      await applyInsertion(`((${created.cite_key}))`, range, true);
+      await onReload();
+      toast('Reference added and cited');
+    } catch (err: unknown) {
+      setCiteError(err instanceof Error ? err.message : 'Failed to add reference');
+    } finally {
+      setCiteBusy(false);
+    }
+  }
 
   async function sendDiscuss(e: React.FormEvent) {
     e.preventDefault();
@@ -180,23 +352,9 @@ export default function WriteView({
     toast(`Added theme "${title}"`);
   }
 
-  function insertAtCursor(snippet: string) {
-    const ta = editorRef.current;
-    if (!ta) {
-      onChangeText(activeKey, activeTitle, currentText + snippet);
-      return;
-    }
-    const start = ta.selectionStart ?? currentText.length;
-    const end = ta.selectionEnd ?? start;
-    const next = currentText.slice(0, start) + snippet + currentText.slice(end);
-    onChangeText(activeKey, activeTitle, next);
-    requestAnimationFrame(() => {
-      ta.focus();
-      ta.setSelectionRange(start + snippet.length, start + snippet.length);
-    });
-  }
-
   const tpl = project.template_json;
+  const margins = resolveMargins(tpl);
+  const marginSummary = `Margins: T ${formatMargin(margins.top)}" · B ${formatMargin(margins.bottom)}" · L ${formatMargin(margins.left)}" · R ${formatMargin(margins.right)}"`;
   const figNums = computeFigureNumbers(sections, figures, tpl.num || 'doc');
   const outline = computeOutline(sections, textMap, tpl);
   const citeOrder = computeCiteOrder(sections, textMap);
@@ -214,7 +372,7 @@ export default function WriteView({
         const id = tok.slice(2, -2);
         parts.push(
           figNums[id] ? (
-            <b key={`${lineIdx}-${m.index}`}>{figNums[id]}</b>
+            <strong key={`${lineIdx}-${m.index}`}>{figNums[id]}</strong>
           ) : (
             <span key={`${lineIdx}-${m.index}`} className="tag">[missing]</span>
           ),
@@ -222,7 +380,7 @@ export default function WriteView({
       } else {
         const ids = tok.slice(2, -2).split(',').map((s) => s.trim());
         parts.push(
-          <b key={`${lineIdx}-${m.index}`}>{formatCiteLabel(ids, references, citeOrder, tpl.cite || 'ay')}</b>,
+          <strong key={`${lineIdx}-${m.index}`}>{formatCiteLabel(ids, references, citeOrder, tpl.cite || 'ay')}</strong>,
         );
       }
       last = m.index + tok.length;
@@ -260,26 +418,27 @@ export default function WriteView({
           );
         }
         if (obj.kind === 'table') {
-          const cols = obj.data_json?.cols || ['Group', 'n', 'Mean'];
-          const rows = obj.data_json?.rows || [['Sample A', '12', '3.4'], ['Sample B', '12', '2.9']];
+          const cols = obj.data_json?.cols?.length ? obj.data_json.cols : ['Column 1'];
+          const rows = Array.isArray(obj.data_json?.rows) ? obj.data_json.rows : [];
           const tb = tpl.tb || 'academic';
           return (
             <div key={ix} style={{ margin: '1em 0' }}>
-              <div style={{ fontSize: '0.85em', margin: '0.4em 0', textAlign: 'center' }}>
-                <b>{lab}.</b> {obj.caption}
+              <div style={{ fontSize: '0.88em', margin: '0.4em 0', textAlign: 'center' }}>
+                <strong>{lab}.</strong> {obj.caption}
               </div>
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ borderCollapse: 'collapse', fontSize: '0.85em', margin: '0 auto' }}>
+                <table style={{ borderCollapse: 'collapse', fontSize: '0.88em', margin: '0 auto' }}>
                   <thead>
                     <tr>
                       {cols.map((c, ci) => (
                         <th
                           key={ci}
                           style={{
-                            padding: '4px 12px',
+                            padding: '5px 12px',
                             border: tb === 'grid' ? '1px solid var(--ink)' : undefined,
                             borderTop: tb === 'academic' ? '1.5px solid var(--ink)' : undefined,
-                            borderBottom: tb === 'grid' ? '1px solid var(--ink)' : '1px solid var(--ink)',
+                            borderBottom: '1px solid var(--ink)',
+                            textAlign: 'left',
                           }}
                         >
                           {c}
@@ -294,7 +453,7 @@ export default function WriteView({
                           <td
                             key={ci}
                             style={{
-                              padding: '4px 12px',
+                              padding: '5px 12px',
                               border: tb === 'grid' ? '1px solid var(--ink)' : undefined,
                               borderBottom:
                                 tb === 'academic' && ri === rows.length - 1 ? '1.5px solid var(--ink)' : undefined,
@@ -312,12 +471,10 @@ export default function WriteView({
           );
         }
         return (
-          <div key={ix} style={{ margin: '1em 0' }}>
-            <div style={{ border: '1.5px dashed var(--mute)', borderRadius: 6, padding: '24px 12px', color: 'var(--mute)', fontSize: '0.8em', textAlign: 'center' }}>
-              Figure placeholder
-            </div>
-            <div style={{ fontSize: '0.85em', margin: '0.4em 0', textAlign: 'center' }}>
-              <b>{lab}.</b> {obj.caption}
+          <div key={ix} style={{ margin: '1em 0', textAlign: 'center' }}>
+            <FigureImage projectId={project.id} figure={obj} maxHeight={340} />
+            <div style={{ fontSize: '0.88em', marginTop: '0.45em' }}>
+              <strong>{lab}.</strong> {obj.caption}
             </div>
           </div>
         );
@@ -333,16 +490,38 @@ export default function WriteView({
       <div className="top">
         <div>
           <h1>{activeSection.title}</h1>
-          <p className="hint">{activeSection.hint}</p>
+          <p className="hint" style={{ marginBottom: 0 }}>{activeSection.hint}</p>
         </div>
         <div className="row">
-          <button type="button" className="g" onClick={() => setHideAi(!hideAi)}>
-            {hideAi ? 'Show AI' : 'Hide AI'}
-          </button>
-          <button type="button" className="g" onClick={() => setPreview(!preview)}>
-            {preview ? 'Back to writing' : 'Preview'}
-          </button>
-          <button type="button" className="g" onClick={onSaveVersion}>
+          <div className="seg" role="tablist" aria-label="Editor view mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!preview}
+              className={`seg-btn${!preview ? ' on' : ''}`}
+              onClick={() => setPreview(false)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={preview}
+              className={`seg-btn${preview ? ' on' : ''}`}
+              onClick={() => {
+                setReadAll(false);
+                setPreview(true);
+              }}
+            >
+              Preview
+            </button>
+          </div>
+          {!preview && (
+            <button type="button" className="g sm" onClick={() => setHideAi(!hideAi)}>
+              {hideAi ? 'Show AI' : 'Hide AI'}
+            </button>
+          )}
+          <button type="button" className="g sm" onClick={onSaveVersion}>
             Save version
           </button>
         </div>
@@ -350,27 +529,39 @@ export default function WriteView({
 
       {hasThemes && (
         <div className="row" style={{ marginBottom: 16 }}>
-          {activeSection.themes!.map((th) => {
-            const k = `${activeSection.key}.${th.key}`;
-            const on = !readAll && currentSub?.key === th.key;
-            return (
-              <button
-                key={th.key}
-                type="button"
-                className={on ? 'b sm' : 'g sm'}
-                aria-pressed={on}
-                onClick={() => {
-                  setActiveSub(th.key);
-                  setReadAll(false);
-                }}
-              >
-                {th.title} · {wordCount(textMap[k] || '')}
-              </button>
-            );
-          })}
-          <button type="button" className="g sm" onClick={() => setReadAll(!readAll)}>
-            {readAll ? 'Back to writing' : 'Read all'}
-          </button>
+          <div className="seg" role="tablist" aria-label="Section themes">
+            {activeSection.themes!.map((th) => {
+              const k = `${activeSection.key}.${th.key}`;
+              const on = !readAll && currentSub?.key === th.key;
+              return (
+                <button
+                  key={th.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  className={`seg-btn${on ? ' on' : ''}`}
+                  onClick={() => {
+                    setActiveSub(th.key);
+                    setReadAll(false);
+                  }}
+                >
+                  {th.title} · {wordCount(textMap[k] || '')}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={readAll}
+              className={`seg-btn${readAll ? ' on' : ''}`}
+              onClick={() => {
+                setPreview(false);
+                setReadAll(!readAll);
+              }}
+            >
+              Read all
+            </button>
+          </div>
           <button type="button" className="g sm" onClick={() => setShowAddTheme(!showAddTheme)}>
             + Add theme
           </button>
@@ -401,7 +592,7 @@ export default function WriteView({
                 <summary style={{ fontWeight: 600, padding: '8px 0', minHeight: 44, cursor: 'pointer' }}>
                   {th.title} · {wordCount(txt)} words
                 </summary>
-                <div className="diff" style={{ whiteSpace: 'normal', fontFamily: 'var(--wf)', fontSize: 'var(--wsz)', lineHeight: 'var(--wlh)' }}>
+                <div className="diff manuscript-sheet" style={{ whiteSpace: 'normal', fontFamily: 'var(--wf)', fontSize: 'var(--wsz)', lineHeight: 'var(--wlh)' }}>
                   {renderPreviewBlock(k, txt)}
                 </div>
                 <button
@@ -420,24 +611,90 @@ export default function WriteView({
         </div>
       ) : preview ? (
         <div>
-          <div className="diff" style={{ whiteSpace: 'normal', minHeight: 260, fontFamily: 'var(--wf)', fontSize: 'var(--wsz)', lineHeight: 'var(--wlh)' }}>
-            {renderPreviewBlock(activeKey, currentText)}
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+            <div className="seg" role="tablist" aria-label="Preview scope">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={previewScope === 'section'}
+                className={`seg-btn${previewScope === 'section' ? ' on' : ''}`}
+                onClick={() => setPreviewScope('section')}
+              >
+                This section
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={previewScope === 'full'}
+                className={`seg-btn${previewScope === 'full' ? ' on' : ''}`}
+                onClick={() => setPreviewScope('full')}
+              >
+                Full manuscript
+              </button>
+            </div>
+            <div className="row">
+              <span className="badge" title="Active page margins">{marginSummary}</span>
+              <span className="subtle">
+                Numbers, figures, tables, equations, and citations reflect your export layout.
+              </span>
+            </div>
           </div>
-          <p className="tag">
-            Preview shows numbered headings, MathML equations, styled tables, figures, and citations as they will export.
-          </p>
+
+          <div
+            className="diff manuscript-sheet"
+            style={{
+              whiteSpace: 'normal',
+              minHeight: 280,
+              fontFamily: 'var(--wf)',
+              fontSize: 'var(--wsz)',
+              lineHeight: 'var(--wlh)',
+            }}
+          >
+            {previewScope === 'section' ? (
+              renderPreviewBlock(activeKey, currentText)
+            ) : (
+              <div>
+                <div style={{ textAlign: 'center', marginBottom: '1.5em', paddingBottom: '1em', borderBottom: '1px solid var(--line)' }}>
+                  <div style={{ fontSize: '1.4em', fontWeight: 500 }}>{tpl.title || project.title}</div>
+                  {tpl.sub && <div className="tag" style={{ marginTop: 4 }}>{tpl.sub}</div>}
+                  {tpl.author && <div className="tag" style={{ marginTop: 4 }}>{tpl.author}</div>}
+                </div>
+                {sections.map((sec, idx) => (
+                  <section key={sec.key} style={{ marginBottom: '1.6em' }}>
+                    <h2 style={{ fontSize: '1.22em', marginBottom: '0.5em' }}>
+                      {idx + 1}. {sec.title}
+                    </h2>
+                    {sec.themes ? (
+                      sec.themes.map((th, ti) => (
+                        <div key={th.key} style={{ marginBottom: '1em' }}>
+                          <div style={{ fontWeight: 600, marginBottom: '0.35em' }}>
+                            {idx + 1}.{ti + 1} {th.title}
+                          </div>
+                          {renderPreviewBlock(`${sec.key}.${th.key}`, textMap[`${sec.key}.${th.key}`] || '')}
+                        </div>
+                      ))
+                    ) : (
+                      renderPreviewBlock(sec.key, textMap[sec.key] || '')
+                    )}
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <div className={`split${hideAi ? ' one' : ''}`}>
           {!hideAi && (
             <aside className="ai">
-              <div className="tabs">
+              <div className="seg" role="tablist" aria-label="AI guidance modes" style={{ marginBottom: 12, width: '100%' }}>
                 {(['discuss', 'points', 'draft'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
-                    className={aiTab === m ? 'b sm' : 'g sm'}
-                    aria-pressed={aiTab === m}
+                    role="tab"
+                    aria-selected={aiTab === m}
+                    className={`seg-btn${aiTab === m ? ' on' : ''}`}
+                    style={{ flex: 1, justifyContent: 'center' }}
                     onClick={() => {
                       setAiTab(m);
                       if (m !== 'discuss') loadGuidance(m);
@@ -464,18 +721,18 @@ export default function WriteView({
                         padding: '10px 12px',
                         borderRadius: 8,
                         fontSize: 14,
-                        background: m.role === 'ai' ? 'var(--bg)' : 'transparent',
-                        border: m.role === 'user' ? '1px solid var(--line)' : undefined,
+                        background: m.role === 'ai' ? 'var(--surface)' : 'transparent',
+                        border: '1px solid var(--line)',
                       }}
                     >
-                      <div className="tag" style={{ marginBottom: 2 }}>{m.role === 'ai' ? 'AI' : 'You'}</div>
+                      <div className="subtle" style={{ marginBottom: 2 }}>{m.role === 'ai' ? 'AI' : 'You'}</div>
                       {m.text}
                     </div>
                   ))}
 
                   {state.brief_finalized ? (
                     <div className="okbox" style={{ marginTop: 10 }}>
-                      <b>Your brief</b>
+                      <strong>Your brief</strong>
                       <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{state.brief_text}</div>
                       <div className="row" style={{ marginTop: 10 }}>
                         <button type="button" className="g sm" onClick={reopenBrief}>Edit brief</button>
@@ -613,65 +870,225 @@ export default function WriteView({
           )}
 
           <div>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>
-              Your writing{currentSub ? ` · ${currentSub.title}` : ''}
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <span style={{ fontWeight: 600 }}>
+                Your writing{currentSub ? ` · ${currentSub.title}` : ''}
+              </span>
+              <span className="subtle">
+                {wordCount(currentText)} words · {saveStatus}
+              </span>
             </div>
+
+            <div className="editor-toolbar" role="toolbar" aria-label="Insert into manuscript">
+              <button
+                type="button"
+                className="g sm"
+                onClick={() => {
+                  snapshotSelection();
+                  setCitePopoverKey(null);
+                  setModalConfig({ mode: 'create', initialKind: 'table' });
+                }}
+              >
+                + Table
+              </button>
+              <button
+                type="button"
+                className="g sm"
+                onClick={() => {
+                  snapshotSelection();
+                  setCitePopoverKey(null);
+                  setModalConfig({ mode: 'create', initialKind: 'figure' });
+                }}
+              >
+                + Figure
+              </button>
+              <button
+                type="button"
+                className="g sm"
+                onClick={() => {
+                  snapshotSelection();
+                  setCitePopoverKey(null);
+                  setModalConfig({ mode: 'create', initialKind: 'equation' });
+                }}
+              >
+                + Equation
+              </button>
+              <button
+                type="button"
+                className="g sm"
+                aria-expanded={showCitePopover}
+                onClick={() => {
+                  if (!showCitePopover) snapshotSelection();
+                  setCiteError('');
+                  setCitePopoverKey(showCitePopover ? null : activeKey);
+                }}
+              >
+                + Cite
+              </button>
+              <button
+                type="button"
+                className="g sm"
+                onClick={() => {
+                  setCitePopoverKey(null);
+                  void insertHeading();
+                }}
+              >
+                + Heading
+              </button>
+            </div>
+
+            {showCitePopover && (
+              <div className="card" style={{ marginBottom: 12 }} role="region" aria-label="Insert citation">
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+                  <strong style={{ fontSize: 13.5 }}>Cite a reference</strong>
+                  <button type="button" className="g sm" onClick={() => setCitePopoverKey(null)}>
+                    Close
+                  </button>
+                </div>
+
+                {references.length > 0 ? (
+                  <div className="row" style={{ marginBottom: 12 }}>
+                    {references.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        className="chip"
+                        onClick={() => void insertCitationKey(r.cite_key)}
+                        title={r.title}
+                      >
+                        {r.authors} ({r.year})
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="tag" style={{ margin: '0 0 10px' }}>
+                    No references in this project yet. Add one below to cite it immediately.
+                  </p>
+                )}
+
+                <form onSubmit={quickAddReference} className="card-subtle">
+                  <div className="subtle" style={{ marginBottom: 8, fontWeight: 600 }}>
+                    Quick-add reference
+                  </div>
+                  <div className="row" style={{ marginBottom: 8 }}>
+                    <input
+                      type="text"
+                      value={citeAuthors}
+                      onChange={(e) => setCiteAuthors(e.target.value)}
+                      placeholder="Author(s), e.g. Sharma, R."
+                      aria-label="Reference author"
+                      style={{ flex: '2 1 160px' }}
+                    />
+                    <input
+                      type="text"
+                      value={citeYear}
+                      onChange={(e) => setCiteYear(e.target.value)}
+                      placeholder="Year"
+                      aria-label="Reference year"
+                      style={{ flex: '0 1 84px' }}
+                    />
+                  </div>
+                  <div className="row">
+                    <input
+                      type="text"
+                      value={citeTitle}
+                      onChange={(e) => setCiteTitle(e.target.value)}
+                      placeholder="Paper or book title"
+                      aria-label="Reference title"
+                      style={{ flex: '1 1 220px' }}
+                    />
+                    <button type="submit" className="b sm" disabled={citeBusy}>
+                      {citeBusy ? 'Adding…' : 'Add & cite'}
+                    </button>
+                  </div>
+                  {citeError && <div className="err">{citeError}</div>}
+                </form>
+              </div>
+            )}
+
             <textarea
               ref={editorRef}
               className="editor"
               value={currentText}
               onChange={(e) => onChangeText(activeKey, activeTitle, e.target.value)}
+              onSelect={captureSelection}
+              onClick={captureSelection}
+              onKeyUp={captureSelection}
+              onBlur={captureSelection}
               placeholder="Start writing in your own words…"
               aria-label="Your writing"
             />
             <div className="meta">
-              <span>{wordCount(currentText)} words</span>
-              <span>{saveStatus}</span>
-            </div>
-
-            <div className="tag" style={{ marginTop: 10 }}>
-              Headings: start a line with <code># </code> for a sub-heading or <code>## </code> for a smaller one. Contents builds itself.
+              <span>Headings: start a line with <code># </code> or <code>## </code></span>
+              <span>{wordCount(currentText)} words · {saveStatus}</span>
             </div>
 
             {figures.length > 0 && (
-              <>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <span className="tag">Refer to:</span>
-                  {figures.map((f) => {
-                    const rk = f.ref_key || `o${f.id}`;
-                    return (
-                      <button key={f.id} type="button" className="g sm" onClick={() => insertAtCursor(`{{${rk}}}`)}>
-                        {figNums[rk] || f.kind}
-                      </button>
-                    );
-                  })}
+              <div className="card-subtle" style={{ marginTop: 16 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13.5 }}>Objects in manuscript</strong>
+                  <span className="subtle">Place block, cite inline, or edit caption &amp; data</span>
                 </div>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <span className="tag">Place here:</span>
-                  {figures.map((f) => {
-                    const rk = f.ref_key || `o${f.id}`;
-                    return (
-                      <button key={f.id} type="button" className="g sm" onClick={() => insertAtCursor(`\n[[${rk}]]\n`)}>
-                        {figNums[rk] || f.kind}
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            {references.length > 0 && (
-              <div className="row" style={{ marginTop: 6 }}>
-                <span className="tag">Cite:</span>
-                {references.map((r) => (
-                  <button key={r.id} type="button" className="g sm" onClick={() => insertAtCursor(`((${r.cite_key}))`)}>
-                    {r.authors} {r.year}
-                  </button>
-                ))}
+                {figures.map((f) => {
+                  const rk = f.ref_key || `o${f.id}`;
+                  const label = figNums[rk] || f.kind;
+                  return (
+                    <div key={f.id} className="orow" style={{ padding: '8px 0' }}>
+                      <div className="w" style={{ fontSize: 13.5 }}>
+                        <strong>{label}</strong> ·{' '}
+                        {f.kind === 'equation' ? (
+                          <span dangerouslySetInnerHTML={{ __html: renderMathML(f.caption, false) }} />
+                        ) : (
+                          <span>{f.caption}</span>
+                        )}
+                      </div>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="chip"
+                          onClick={() => void insertBlockMarker(rk)}
+                        >
+                          Place <code>{`[[${rk}]]`}</code>
+                        </button>
+                        <button
+                          type="button"
+                          className="chip"
+                          onClick={() => void insertInlineMarker(rk)}
+                        >
+                          Cite <code>{`{{${rk}}}`}</code>
+                        </button>
+                        <button
+                          type="button"
+                          className="g sm"
+                          onClick={() => {
+                            setModalConfig({ mode: 'edit', figure: f });
+                          }}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {modalConfig && (
+        <TableFigureModal
+          projectId={project.id}
+          sections={sections}
+          figure={modalConfig.mode === 'edit' ? modalConfig.figure : null}
+          initialKind={modalConfig.initialKind}
+          defaultSectionKey={activeKey}
+          allowInsertIntoSection={modalConfig.mode === 'create'}
+          onInsertMarkers={handleInsertFromModal}
+          onReload={onReload}
+          toast={toast}
+          onClose={() => setModalConfig(null)}
+        />
       )}
     </div>
   );

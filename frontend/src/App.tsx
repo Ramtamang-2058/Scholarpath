@@ -1,9 +1,36 @@
 import { useEffect, useState } from 'react';
 import { api, clearToken, getToken, setToken } from './api/client';
+import { applyThemeMode } from './lib/docEngine';
 import type { Project, User } from './lib/types';
 import AuthPage from './pages/AuthPage';
 import ProjectsPage from './pages/ProjectsPage';
 import WorkspacePage from './pages/WorkspacePage';
+
+function clearProjectUrlParams() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('project');
+  url.searchParams.delete('view');
+  url.searchParams.delete('sec');
+  url.searchParams.delete('tab');
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+async function resolveProjectFromUrl(): Promise<Project | null> {
+  const rawProj = new URLSearchParams(window.location.search).get('project');
+  if (rawProj === null) return null;
+  const pid = Number(rawProj);
+  if (!Number.isInteger(pid) || pid <= 0) {
+    clearProjectUrlParams();
+    return null;
+  }
+  try {
+    const detail = await api.project(pid);
+    return detail.project;
+  } catch {
+    clearProjectUrlParams();
+    return null;
+  }
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -11,20 +38,25 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
 
   useEffect(() => {
+    applyThemeMode(localStorage.getItem('pw_theme') || 'auto');
     const t = getToken();
     if (!t) return;
     let active = true;
-    api
-      .me()
-      .then((u) => {
-        if (active) setUser(u);
-      })
-      .catch(() => {
+    (async () => {
+      try {
+        const u = await api.me();
+        if (!active) return;
+        const restored = await resolveProjectFromUrl();
+        if (!active) return;
+        setUser(u);
+        setProject(restored);
+      } catch {
         clearToken();
-      })
-      .finally(() => {
+        if (active) clearProjectUrlParams();
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    })();
     return () => {
       active = false;
     };
@@ -33,7 +65,7 @@ export default function App() {
   if (loading) {
     return (
       <main className="page-wrap">
-        <p className="tag">Loading…</p>
+        <p className="tag">Loading workspace…</p>
       </main>
     );
   }
@@ -42,7 +74,10 @@ export default function App() {
       <AuthPage
         onAuth={async (tok) => {
           setToken(tok);
-          setUser(await api.me());
+          const u = await api.me();
+          const restored = await resolveProjectFromUrl();
+          setUser(u);
+          setProject(restored);
         }}
       />
     );
@@ -52,9 +87,13 @@ export default function App() {
       <WorkspacePage
         project={project}
         user={user}
-        onBack={() => setProject(null)}
+        onBack={() => {
+          clearProjectUrlParams();
+          setProject(null);
+        }}
         onLogout={() => {
           clearToken();
+          clearProjectUrlParams();
           setUser(null);
           setProject(null);
         }}
@@ -67,6 +106,7 @@ export default function App() {
       onOpen={setProject}
       onLogout={() => {
         clearToken();
+        clearProjectUrlParams();
         setUser(null);
       }}
     />

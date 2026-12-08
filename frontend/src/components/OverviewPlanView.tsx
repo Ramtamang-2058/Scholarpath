@@ -1,26 +1,57 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import type { SectionDef } from '../lib/docEngine';
+import { type SectionDef, wordCount } from '../lib/docEngine';
 import type { PlanStep, ProjectDetail } from '../lib/types';
 
 export default function OverviewPlanView({
   detail,
   sections,
+  textMap,
   onReload,
   onNavigate,
   toast,
 }: {
   detail: ProjectDetail;
   sections: SectionDef[];
+  textMap?: Record<string, string>;
   onReload: () => Promise<void>;
   onNavigate: (view: string, secKey?: string) => void;
   toast: (msg: string) => void;
 }) {
   const { project } = detail;
   const [topic, setTopic] = useState(project.topic || '');
+  const [prevPropTopic, setPrevPropTopic] = useState(project.topic || '');
   const [saving, setSaving] = useState(false);
 
-  const totalWords = detail.sections.reduce((acc, s) => acc + (s.word_count || 0), 0);
+  if ((project.topic || '') !== prevPropTopic) {
+    setPrevPropTopic(project.topic || '');
+    setTopic(project.topic || '');
+  }
+
+  const totalWords = sections.reduce((acc, s) => {
+    if (s.themes) {
+      return acc + s.themes.reduce((tAcc, th) => {
+        const k = `${s.key}.${th.key}`;
+        const txt = textMap ? textMap[k] : detail.sections.find((sec) => sec.key === k)?.text_plain;
+        return tAcc + wordCount(txt || '');
+      }, 0);
+    }
+    const txt = textMap ? textMap[s.key] : detail.sections.find((sec) => sec.key === s.key)?.text_plain;
+    return acc + wordCount(txt || '');
+  }, 0);
+
+  const draftedSections = sections.filter((s) => {
+    if (s.themes) {
+      return s.themes.some((th) => {
+        const k = `${s.key}.${th.key}`;
+        const txt = textMap ? textMap[k] : detail.sections.find((sec) => sec.key === k)?.text_plain;
+        return wordCount(txt || '') > 0;
+      });
+    }
+    const txt = textMap ? textMap[s.key] : detail.sections.find((sec) => sec.key === s.key)?.text_plain;
+    return wordCount(txt || '') > 0;
+  }).length;
+
   const activeFiles = detail.files.filter((f) => f.status === 'active').length;
   const plan: PlanStep[] = project.plan_json || [];
   const doneSteps = plan.filter((s) => s.status === 'done').length;
@@ -48,44 +79,46 @@ export default function OverviewPlanView({
     <div>
       <div className="top">
         <div>
-          <h1>Project plan &amp; hygiene</h1>
+          <h1>Plan</h1>
           <p className="hint">
-            Your 10-step research roadmap, live progress metrics, and section boundaries.
+            Research question, live manuscript progress, and your 10-step workflow roadmap.
           </p>
         </div>
         <div className="row">
-          <button type="button" className="g" onClick={() => onNavigate('research')}>
-            Find &amp; screen papers
+          <button type="button" className="g" onClick={() => onNavigate('sources')}>
+            Sources &amp; screening
           </button>
           <button type="button" className="b" onClick={() => onNavigate('write', 'intro')}>
-            Start writing
+            Write draft
           </button>
         </div>
       </div>
 
-      <div className="row" style={{ marginBottom: 20 }}>
-        <div className="card" style={{ flex: '1 1 160px' }}>
-          <div className="tag">Total words</div>
-          <div style={{ font: '500 26px var(--serif)', marginTop: 4 }}>{totalWords}</div>
+      <div className="stat-grid">
+        <div className="card">
+          <div className="tag">Drafted words</div>
+          <div className="stat-val">{totalWords.toLocaleString()}</div>
+          <div className="subtle" style={{ marginTop: 2 }}>{draftedSections} of {sections.length} sections started</div>
         </div>
-        <div className="card" style={{ flex: '1 1 160px' }}>
+        <div className="card">
           <div className="tag">Plan progress</div>
-          <div style={{ font: '500 26px var(--serif)', marginTop: 4 }}>{doneSteps} / {plan.length}</div>
+          <div className="stat-val">{doneSteps} / {plan.length}</div>
+          <div className="subtle" style={{ marginTop: 2 }}>Milestones completed</div>
         </div>
-        <div className="card" style={{ flex: '1 1 160px' }}>
-          <div className="tag">Active source files</div>
-          <div style={{ font: '500 26px var(--serif)', marginTop: 4 }}>{activeFiles}</div>
+        <div className="card">
+          <div className="tag">Active sources</div>
+          <div className="stat-val">{activeFiles}</div>
+          <div className="subtle" style={{ marginTop: 2 }}>Indexed for AI grounding</div>
         </div>
-        <div className="card" style={{ flex: '1 1 160px' }}>
-          <div className="tag">References &amp; objects</div>
-          <div style={{ font: '500 26px var(--serif)', marginTop: 4 }}>
-            {detail.references.length} refs · {detail.figures.length} figs
-          </div>
+        <div className="card">
+          <div className="tag">Objects &amp; citations</div>
+          <div className="stat-val">{detail.figures.length} · {detail.references.length}</div>
+          <div className="subtle" style={{ marginTop: 2 }}>{detail.figures.length} tables/figs · {detail.references.length} refs</div>
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 22 }}>
-        <div className="field" style={{ marginBottom: 10 }}>
+        <div className="field" style={{ marginBottom: 0 }}>
           <label htmlFor="proj-topic">Core research question / topic</label>
           <div className="row">
             <input
@@ -102,11 +135,11 @@ export default function OverviewPlanView({
         </div>
       </div>
 
-      <h2>Your 10-step research plan</h2>
+      <h2>10-step research plan</h2>
       <p className="tag" style={{ marginBottom: 12 }}>
-        Click any step to mark it complete as your research progresses.
+        Track your progress from literature framing through final audit.
       </p>
-      <div className="card" style={{ padding: '4px 16px' }}>
+      <div className="card" style={{ padding: '4px 18px' }}>
         {plan.map((st) => (
           <div key={st.step} className="orow">
             <div className="w">
@@ -120,21 +153,6 @@ export default function OverviewPlanView({
             </div>
             <button type="button" className={st.status === 'done' ? 'g sm' : 'b sm'} onClick={() => toggleStep(st.step)}>
               {st.status === 'done' ? 'Reopen' : 'Mark done'}
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="set">Section hygiene guide (what stays in vs out)</div>
-      <div className="card" style={{ padding: '4px 16px' }}>
-        {sections.map((s) => (
-          <div key={s.key} className="orow">
-            <div className="w">
-              <b>{s.title}</b>
-              <div className="tag">{s.hint}</div>
-            </div>
-            <button type="button" className="g sm" onClick={() => onNavigate('write', s.key)}>
-              Open section
             </button>
           </div>
         ))}
