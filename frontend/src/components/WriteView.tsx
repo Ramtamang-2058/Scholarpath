@@ -59,6 +59,7 @@ export default function WriteView({
   const [expandedPts, setExpandedPts] = useState<Record<string, boolean>>({});
   const [newTheme, setNewTheme] = useState('');
   const [showAddTheme, setShowAddTheme] = useState(false);
+  const [litUploading, setLitUploading] = useState(false);
 
   // Modal & popover states
   const [modalConfig, setModalConfig] = useState<{
@@ -382,6 +383,25 @@ export default function WriteView({
   const outline = computeOutline(sections, textMap, tpl);
   const citeOrder = computeCiteOrder(sections, textMap);
   const activeFileIds = new Set(detail.files.filter((f) => f.status === 'active').map((f) => f.id));
+  const litPapers = detail.files.filter(
+    (f) => f.status === 'active' && f.section_hint.toLowerCase().includes('lit'),
+  );
+
+  async function handleLitUpload(file: File) {
+    setLitUploading(true);
+    try {
+      const uploaded = await api.uploadFile(project.id, file, 'Literature review');
+      await onReload();
+      toast(`Added "${uploaded.filename}" to Literature review (${uploaded.line_count} lines)`);
+      if (aiTab === 'points' || aiTab === 'draft') {
+        void loadGuidance(aiTab);
+      }
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Upload failed');
+    } finally {
+      setLitUploading(false);
+    }
+  }
 
   function renderInline(line: string, lineIdx: number) {
     const parts: React.ReactNode[] = [];
@@ -551,43 +571,82 @@ export default function WriteView({
       </div>
 
       {hasThemes && (
-        <div className="row" style={{ marginBottom: 16 }}>
-          <div className="seg" role="tablist" aria-label="Section themes">
-            {activeSection.themes!.map((th) => {
-              const k = `${activeSection.key}.${th.key}`;
-              const on = !readAll && currentSub?.key === th.key;
-              return (
-                <button
-                  key={th.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  className={`seg-btn${on ? ' on' : ''}`}
-                  onClick={() => {
-                    setActiveSub(th.key);
-                    setReadAll(false);
-                  }}
-                >
-                  {th.title} · {wordCount(textMap[k] || '')}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={readAll}
-              className={`seg-btn${readAll ? ' on' : ''}`}
-              onClick={() => {
-                setPreview(false);
-                setReadAll(!readAll);
-              }}
-            >
-              Read all
+        <div style={{ marginBottom: 14 }}>
+          <div className="row" style={{ marginBottom: activeSection.key === 'lit' ? 10 : 0 }}>
+            <div className="seg" role="tablist" aria-label="Section themes">
+              {activeSection.themes!.map((th) => {
+                const k = `${activeSection.key}.${th.key}`;
+                const on = !readAll && currentSub?.key === th.key;
+                return (
+                  <button
+                    key={th.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    className={`seg-btn${on ? ' on' : ''}`}
+                    onClick={() => {
+                      setActiveSub(th.key);
+                      setReadAll(false);
+                    }}
+                  >
+                    {th.title} · {wordCount(textMap[k] || '')}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={readAll}
+                className={`seg-btn${readAll ? ' on' : ''}`}
+                onClick={() => {
+                  setPreview(false);
+                  setReadAll(!readAll);
+                }}
+              >
+                Read all
+              </button>
+            </div>
+            <button type="button" className="g sm" onClick={() => setShowAddTheme(!showAddTheme)}>
+              + Add theme
             </button>
           </div>
-          <button type="button" className="g sm" onClick={() => setShowAddTheme(!showAddTheme)}>
-            + Add theme
-          </button>
+
+          {activeSection.key === 'lit' && (
+            <div className="card-subtle row" style={{ justifyContent: 'space-between', padding: '10px 14px' }}>
+              <div className="row" style={{ flex: 1 }}>
+                <strong style={{ fontSize: 13 }}>Literature papers ({litPapers.length}):</strong>
+                {litPapers.length === 0 ? (
+                  <span className="subtle">Upload PDFs, DOCX, or paper scans directly here for line-grounded AI points.</span>
+                ) : (
+                  litPapers.map((pf) => (
+                    <button
+                      key={pf.id}
+                      type="button"
+                      className="chip"
+                      onClick={() => onOpenLine(pf.id, null, pf.analysis?.stance_reason || pf.filename)}
+                      title="Read indexed lines"
+                    >
+                      {pf.filename} · {pf.line_count}L
+                    </button>
+                  ))
+                )}
+              </div>
+              <label className="b sm" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', flex: 'none' }}>
+                {litUploading ? 'Indexing…' : '+ Upload paper / scan'}
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
+                  style={{ display: 'none' }}
+                  disabled={litUploading}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleLitUpload(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          )}
         </div>
       )}
 

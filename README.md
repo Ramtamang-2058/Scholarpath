@@ -34,6 +34,7 @@ npm run dev
 Frontend: http://127.0.0.1:5173 (proxies `/api` to backend on `127.0.0.1:8000`).
 
 ## Docs
+- `docs/ARCHITECTURE_AND_WORKSPACES.md` - Multi-workspace selective context bus, multi-agent pipeline & token optimization plan
 - `paperwise-roadmap/` - Plan, live progress tracker, and subtask checklist
 - `PRODUCT.md` - Product blueprint
 - `docs/PROGRESS.md` - Milestone status summary

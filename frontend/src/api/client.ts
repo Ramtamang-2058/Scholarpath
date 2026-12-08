@@ -1,7 +1,10 @@
 import type {
+  AgentRunResponse,
   AIGuidanceResponse,
   AuditReport,
   ConceptMapData,
+  ContextBusResponse,
+  DataAnalysisResult,
   DiscussMessage,
   Figure,
   HumanizeResponse,
@@ -178,6 +181,20 @@ export const api = {
   },
   clearUniversityTemplate: (id: number) =>
     req<Project>(`/projects/${id}/template/custom`, { method: 'DELETE' }),
+  analyzeDataFile: async (id: number, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ file: SourceFile; analysis: DataAnalysisResult }>(`/projects/${id}/data/analyze`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  contextBus: (id: number) => req<ContextBusResponse>(`/projects/${id}/context-bus`),
+  runAgents: (id: number, target_section = 'intro') =>
+    req<AgentRunResponse>(`/projects/${id}/agents/run`, {
+      method: 'POST',
+      body: JSON.stringify({ target_section }),
+    }),
 
   audit: (id: number) => req<AuditReport>(`/projects/${id}/audit`),
 

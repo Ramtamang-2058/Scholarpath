@@ -1,12 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="8" fill="#2B3A8C" />
-  <path
-    d="M10 7.25h7.75L22.5 12v11.75a1.5 1.5 0 0 1-1.5 1.5H10a1.5 1.5 0 0 1-1.5-1.5V8.75a1.5 1.5 0 0 1 1.5-1.5Z"
-    fill="#FBFBFA"
-  />
-  <path d="M17.75 7.25V12H22.5" fill="#DCE2F7" />
-  <path d="M17.75 7.25V12H22.5" stroke="#2B3A8C" stroke-width="1.2" stroke-linejoin="round" />
-  <line x1="11.5" y1="15.5" x2="18.5" y2="15.5" stroke="#1C2026" stroke-width="1.5" stroke-linecap="round" />
-  <line x1="11.5" y1="19" x2="15.5" y2="19" stroke="#1C2026" stroke-width="1.5" stroke-linecap="round" />
-  <circle cx="19" cy="21" r="2.1" fill="#246A4D" />
+  <defs>
+    <linearGradient id="pw-g" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2B6B" />
+      <stop offset="100%" stop-color="#3548A8" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="url(#pw-g)" />
+  <!-- Open manuscript wings -->
+  <path d="M6.5 22.5C6.5 14.5 10.2 10.5 15.2 9.5V23.5C11.4 23.2 8.6 23.5 6.5 22.5Z" fill="#FBFBFA" fill-opacity="0.94" />
+  <path d="M25.5 22.5C25.5 14.5 21.8 10.5 16.8 9.5V23.5C20.6 23.2 23.4 23.5 25.5 22.5Z" fill="#DCE4FA" fill-opacity="0.94" />
+  <!-- Precision fountain nib crown -->
+  <path d="M16 5.2L19.6 11.4L16 18.8L12.4 11.4L16 5.2Z" fill="#FBFBFA" stroke="#1E2B6B" stroke-width="1.2" stroke-linejoin="round" />
+  <line x1="16" y1="5.6" x2="16" y2="12.2" stroke="#1E2B6B" stroke-width="1.2" stroke-linecap="round" />
+  <circle cx="16" cy="12.6" r="1.5" fill="#D99B26" />
 </svg>

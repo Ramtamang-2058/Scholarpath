@@ -41,6 +41,7 @@ from app.schemas.project import (
     SectionUpsert,
     VersionCreate,
 )
+from app.services.agents import build_selective_context_bus, run_multi_agent_pipeline
 from app.services.ai import (
     analyze_paper,
     audit_manuscript,
@@ -52,6 +53,11 @@ from app.services.ai import (
     get_discuss_questions,
     humanize_draft,
     screen_titles,
+)
+from app.services.data_analysis import (
+    analyze_qualitative_lines,
+    analyze_tabular_bytes,
+    scan_image_document,
 )
 from app.services.exporter import (
     _parse_margin,
@@ -678,9 +684,41 @@ async def upload_file(
     dest.write_bytes(content)
 
     mime = file.content_type or "application/octet-stream"
+    ext = Path(safe).suffix.lower()
     extracted, lines = extract_file_lines(safe, mime, content)
     resolved_hint = infer_section_hint(safe, extracted) if section_hint in {"auto", "general", ""} else section_hint
-    analysis = analyze_paper(project.topic or project.title, safe, lines)
+
+    if ext in {".png", ".jpg", ".jpeg", ".webp"} or mime.startswith("image/"):
+        scan = scan_image_document(safe, mime, content)
+        lines = scan["lines"]
+        extracted = "\n".join(lines)
+        analysis = {
+            "stance": "Scanned image",
+            "stance_reason": scan["compact_summary"],
+            "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+            "agree": None,
+            "notes": "",
+            "scan": scan,
+        }
+    elif ext in {".csv", ".tsv", ".xlsx"}:
+        try:
+            tab = analyze_tabular_bytes(safe, content)
+            lines = [tab["compact_summary"]] + [
+                f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in tab["summary_table"]["rows"]
+            ]
+            extracted = "\n".join(lines)
+            analysis = {
+                "stance": "Dataset",
+                "stance_reason": tab["compact_summary"],
+                "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+                "agree": None,
+                "notes": "",
+                "data_summary": tab,
+            }
+        except Exception:
+            analysis = analyze_paper(project.topic or project.title, safe, lines)
+    else:
+        analysis = analyze_paper(project.topic or project.title, safe, lines)
 
     row = SourceFile(
         project_id=project_id,
@@ -1383,3 +1421,123 @@ def clear_university_template(
     db.commit()
     db.refresh(project)
     return _project_out(project)
+
+
+@router.post("/{project_id}/data/analyze")
+async def analyze_data_upload(
+    project_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Run local zero-token tabular statistics, qualitative coding, or image scan and attach to Findings."""
+    project = _owned_project(project_id, db, user)
+    safe = Path(file.filename or "dataset.csv").name.replace("/", "_")
+    ext = Path(safe).suffix.lower()
+    mime = file.content_type or "application/octet-stream"
+    content = await file.read()
+
+    root = Path(settings.upload_dir) / str(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    dest = root / f"{int(time.time() * 1000)}_{safe}"
+    dest.write_bytes(content)
+
+    if ext in {".csv", ".tsv", ".xlsx"}:
+        result = analyze_tabular_bytes(safe, content)
+        lines = [result["compact_summary"]] + [
+            f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in result["summary_table"]["rows"]
+        ]
+        analysis = {
+            "stance": "Dataset",
+            "stance_reason": result["compact_summary"],
+            "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+            "data_summary": result,
+        }
+    elif ext in {".png", ".jpg", ".jpeg", ".webp"} or mime.startswith("image/"):
+        scan = scan_image_document(safe, mime, content)
+        lines = scan["lines"]
+        result = {
+            "kind": "image_scan",
+            "filename": safe,
+            "summary_table": {"cols": ["Attribute", "Value"], "rows": [["Format", scan["format"]], ["Dimensions", f"{scan['width']}x{scan['height']}"]]},
+            "compact_summary": scan["compact_summary"],
+            "scan": scan,
+        }
+        analysis = {
+            "stance": "Scanned image",
+            "stance_reason": scan["compact_summary"],
+            "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+            "scan": scan,
+        }
+    else:
+        _extracted, lines = extract_file_lines(safe, mime, content)
+        result = analyze_qualitative_lines(safe, lines, project.topic or project.title)
+        analysis = {
+            "stance": "Qualitative data",
+            "stance_reason": result["compact_summary"],
+            "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+            "data_summary": result,
+        }
+
+    row = SourceFile(
+        project_id=project_id,
+        filename=safe,
+        storage_path=str(dest),
+        mime=mime,
+        section_hint="Findings",
+        status="active",
+        extracted_text="\n".join(lines),
+        lines_json=json.dumps(lines),
+        analysis_json=json.dumps(analysis),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"file": _file_out(row), "analysis": result}
+
+
+@router.get("/{project_id}/context-bus")
+def get_context_bus(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project = _owned_project(project_id, db, user)
+    sections = db.query(Section).filter(Section.project_id == project_id).all()
+    files = db.query(SourceFile).filter(SourceFile.project_id == project_id).all()
+    figures = db.query(Figure).filter(Figure.project_id == project_id).order_by(Figure.order.asc(), Figure.id.asc()).all()
+    refs = db.query(Reference).filter(Reference.project_id == project_id).all()
+    return build_selective_context_bus(
+        project=_project_out(project),
+        sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain, "word_count": s.word_count} for s in sections],
+        files=[_file_out(f) for f in files],
+        figures=[_figure_out(f) for f in figures],
+        references=[_ref_out(r) for r in refs],
+    )
+
+
+@router.post("/{project_id}/agents/run")
+def run_agents(
+    project_id: int,
+    payload: dict | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _owned_project(project_id, db, user)
+    target_section = (payload or {}).get("target_section") or "intro"
+    sections = db.query(Section).filter(Section.project_id == project_id).all()
+    files = db.query(SourceFile).filter(SourceFile.project_id == project_id).all()
+    figures = db.query(Figure).filter(Figure.project_id == project_id).order_by(Figure.order.asc(), Figure.id.asc()).all()
+    refs = db.query(Reference).filter(Reference.project_id == project_id).all()
+    files_with_lines = [
+        {
+            **_file_out(f),
+            "lines": _loads(f.lines_json, []),
+            "excerpt": f.extracted_text[:2000],
+        }
+        for f in files
+    ]
+    return run_multi_agent_pipeline(
+        project=_project_out(project),
+        sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain, "word_count": s.word_count} for s in sections],
+        files_with_lines=files_with_lines,
+        figures=[_figure_out(f) for f in figures],
+        references=[_ref_out(r) for r in refs],
+        target_section=target_section,
+    )

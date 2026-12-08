@@ -10,12 +10,13 @@ import {
   type SectionDef,
 } from '../lib/docEngine';
 import type { ProjectDetail } from '../lib/types';
+import AgentsHubView from './AgentsHubView';
 import ContentsView from './ContentsView';
 import FigureImage from './FigureImage';
 import HistoryView from './HistoryView';
 import ReviewView from './ReviewView';
 
-export type ReviewTab = 'audit' | 'contents' | 'history';
+export type ReviewTab = 'audit' | 'agents' | 'contents' | 'history';
 
 export default function ReviewExportView({
   detail,
@@ -231,6 +232,15 @@ export default function ReviewExportView({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'agents'}
+          className={`seg-btn${tab === 'agents' ? ' on' : ''}`}
+          onClick={() => setTab('agents')}
+        >
+          Agents &amp; Context
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'contents'}
           className={`seg-btn${tab === 'contents' ? ' on' : ''}`}
           onClick={() => setTab('contents')}
@@ -254,6 +264,15 @@ export default function ReviewExportView({
           projectId={project.id}
           onBeforeAudit={onBeforeExportOrAudit}
           onNavigate={onNavigate}
+        />
+      )}
+
+      {tab === 'agents' && (
+        <AgentsHubView
+          projectId={project.id}
+          sections={sections}
+          onBeforeRun={onBeforeExportOrAudit}
+          toast={toast}
         />
       )}
 

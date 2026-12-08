@@ -146,6 +146,30 @@ nav.side {
 nav.side.rail {
   padding: 14px 8px;
   align-items: center;
+  width: 60px;
+  transition: width 0.16s ease, box-shadow 0.16s ease;
+}
+nav.side.rail:hover,
+nav.side.rail:focus-within {
+  width: 244px;
+  padding: 18px 12px;
+  align-items: stretch;
+  z-index: 45;
+  box-shadow: var(--shadow-lg);
+}
+nav.side.rail:not(:hover):not(:focus-within) .brand-word,
+nav.side.rail:not(:hover):not(:focus-within) .side-proj-title,
+nav.side.rail:not(:hover):not(:focus-within) .sub,
+nav.side.rail:not(:hover):not(:focus-within) .lbl,
+nav.side.rail:not(:hover):not(:focus-within) .nb-label,
+nav.side.rail:not(:hover):not(:focus-within) .nb-meta,
+nav.side.rail:not(:hover):not(:focus-within) .side-email {
+  display: none;
+}
+nav.side:not(.rail) .side-sec-num,
+nav.side.rail:hover .side-sec-num,
+nav.side.rail:focus-within .side-sec-num {
+  display: none;
 }
 .side-head {
   display: flex;
@@ -153,8 +177,9 @@ nav.side.rail {
   justify-content: space-between;
   gap: 6px;
 }
-nav.side.rail .side-head {
-  justify-content: center;
+nav.side.rail:not(:hover):not(:focus-within) .side-head {
+  flex-direction: column;
+  align-items: center;
   width: 100%;
   margin-bottom: 6px;
 }
@@ -163,7 +188,7 @@ nav.side.rail .side-head {
   gap: 2px;
   flex: none;
 }
-nav.side.rail .side-controls {
+nav.side.rail:not(:hover):not(:focus-within) .side-controls {
   flex-direction: column;
   gap: 4px;
 }
@@ -186,7 +211,7 @@ nav.side.rail .side-controls {
   flex: none;
   opacity: 0.85;
 }
-nav.side.rail .nb {
+nav.side.rail:not(:hover):not(:focus-within) .nb {
   justify-content: center;
   padding: 8px 4px;
   gap: 4px;

@@ -234,3 +234,40 @@ export type AuditReport = {
   issues: Array<{ severity: 'info' | 'warn' | 'error'; area: string; message: string; section: string }>;
   passes: string[];
 };
+
+export type DataAnalysisResult = {
+  kind: 'tabular' | 'qualitative' | 'image_scan';
+  filename: string;
+  row_count?: number;
+  line_count?: number;
+  columns?: Array<Record<string, unknown>>;
+  top_themes?: Array<{ term: string; count: number }>;
+  illustrative_lines?: string[];
+  summary_table: { cols: string[]; rows: string[][] };
+  compact_summary: string;
+  scan?: { format: string; width: number; height: number; vision_used: boolean; lines: string[] };
+};
+
+export type ContextBusPacket = {
+  workspace: string;
+  shared_result: string;
+  tokens: number;
+  withheld: string;
+};
+
+export type ContextBusResponse = {
+  packets: ContextBusPacket[];
+  edges_count: number;
+  raw_tokens_estimate: number;
+  selective_tokens_estimate: number;
+  token_savings_pct: number;
+};
+
+export type AgentRunResponse = {
+  target_section: string;
+  context_bus: ContextBusResponse;
+  agent_trace: Array<{ agent: string; mode: string; action: string; status: string }>;
+  voice_summary: { score: number; cadence_note: string; suggestion_count: number };
+  audit_summary: AuditReport;
+  grounded_points: AIPoint[];
+};
