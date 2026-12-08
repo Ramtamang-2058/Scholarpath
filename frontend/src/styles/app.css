@@ -793,3 +793,28 @@ math[display="block"] { margin: 0.3em 0; }
   .stage-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cmap-layout { grid-template-columns: 1fr; }
 }
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.brand-mark {
+  flex: none;
+  display: block;
+}
+.brand-word {
+  font-family: var(--serif);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.side-proj-title {
+  padding: 6px 10px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

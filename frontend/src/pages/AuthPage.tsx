@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api/client';
+import BrandLogo from '../components/BrandLogo';
 
 export default function AuthPage({ onAuth }: { onAuth: (token: string) => Promise<void> }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -28,8 +29,8 @@ export default function AuthPage({ onAuth }: { onAuth: (token: string) => Promis
 
   return (
     <div className="auth card">
-      <div className="brand" style={{ padding: 0, fontSize: 26 }}>Paperwise</div>
-      <p className="hint" style={{ marginTop: 6 }}>
+      <BrandLogo size="lg" />
+      <p className="hint" style={{ marginTop: 10 }}>
         A quiet, source-grounded writing workspace for researchers. AI guides and verifies; you write every word.
       </p>
       <div className="seg" role="tablist" aria-label="Authentication mode" style={{ marginBottom: 18 }}>

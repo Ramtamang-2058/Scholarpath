@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
+import BrandLogo, { BrandMark } from '../components/BrandLogo';
 import FiguresView from '../components/FiguresView';
 import FormatSettingsView, { type SettingsTab } from '../components/FormatSettingsView';
 import OverviewPlanView from '../components/OverviewPlanView';
@@ -507,7 +508,11 @@ export default function WorkspacePage({
         <nav className={`side${isIcons ? ' rail' : ''}`} aria-label="Workspace navigation">
           <div className="side-top">
             <div className="side-head">
-              {!isIcons && <div className="brand">{detail.project.title || 'Paperwise'}</div>}
+              {isIcons ? (
+                <BrandMark size={24} />
+              ) : (
+                <BrandLogo size="sm" label="Paperwise" />
+              )}
               <div className="side-controls">
                 <button
                   type="button"
@@ -530,9 +535,12 @@ export default function WorkspacePage({
               </div>
             </div>
             {!isIcons && (
-              <div className="sub">
-                {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
-              </div>
+              <>
+                <div className="side-proj-title">{detail.project.title || 'Untitled project'}</div>
+                <div className="sub">
+                  {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
+                </div>
+              </>
             )}
             <button type="button" className="nb" title="All projects" onClick={handleBackClick}>
               <SideIcon name="back" />
@@ -635,6 +643,7 @@ export default function WorkspacePage({
       <main className="main">
         {isHidden && (
           <div className="side-restore-bar">
+            <BrandMark size={22} />
             <button type="button" className="g sm" onClick={() => changeSidebarMode('open')}>
               <SideIcon name="menu" /> Show sidebar
             </button>

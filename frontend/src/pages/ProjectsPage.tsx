@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import BrandLogo from '../components/BrandLogo';
 import type { Project, User } from '../lib/types';
 
 export default function ProjectsPage({
@@ -72,8 +73,8 @@ export default function ProjectsPage({
     <main className="page-wrap">
       <div className="top">
         <div>
-          <div className="brand" style={{ padding: 0, fontSize: 28 }}>Paperwise</div>
-          <p className="hint" style={{ marginBottom: 0 }}>
+          <BrandLogo size="lg" />
+          <p className="hint" style={{ marginTop: 6, marginBottom: 0 }}>
             Structured writing, source-line grounding, and publication-ready formatting for researchers.
           </p>
         </div>
