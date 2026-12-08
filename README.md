@@ -119,18 +119,24 @@ npm run dev
 
 Open **http://127.0.0.1:5173** (proxies `/api` requests to FastAPI on `http://127.0.0.1:8000`).
 
-### 3. Master Control Admin Console (Dedicated Ports)
+### 3. Master Control Admin Console (Dedicated Ports · Local Dev Access)
 Paperwise isolates system administration, user/plan governance, global switches, and action-item tracking on dedicated ports:
 
 ```bash
-# Admin API (port 8001)
+# 1. Start Admin Backend (serves API + built UI on port 8001)
 cd backend && .venv/bin/uvicorn app.admin_main:app --host 127.0.0.1 --port 8001
 
-# Admin UI (port 5174)
+# 2. Optional: Start Vite Admin Dev Server with HMR (port 5174)
 cd frontend && npm run dev:admin
 ```
 
-Open **http://127.0.0.1:8001/admin** (built UI served directly by the Admin backend) or **http://127.0.0.1:5174/admin** (Vite dev server proxying `/admin-api` to `http://127.0.0.1:8001`). Local dev credentials default to `admin@paperwise.dev` / `paperwise-admin-dev` (or master key `pw-master-dev`) via `app/core/config.py`.
+**How to access & sign in (local development defaults):**
+- **Admin UI URLs**: `http://127.0.0.1:8001/admin` (direct backend-served UI) or `http://127.0.0.1:5174/admin` (Vite dev server)
+- **Default Admin Email**: `admin@paperwise.dev`
+- **Default Admin Password**: `paperwise-admin-dev`
+- **Default Master Key**: `pw-master-dev` (sign in via the **Master Key** tab without typing an email, or click **Fill dev login** on the sign-in card)
+
+> **Before deploying live:** override `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_MASTER_KEY`, and `SECRET_KEY` in `backend/.env` and restrict ports `8001` / `5174` behind VPN or SSH tunneling.
 
 ### 4. Tests & Quality Checks
 ```bash

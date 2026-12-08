@@ -54,10 +54,17 @@ def test_port_isolation_and_auth_boundaries():
     denied_ov = admin_client.get("/admin-api/overview", headers={"Authorization": f"Bearer {user_tok}"})
     assert denied_ov.status_code == 403
 
-    # Master key login works
+    # Master key login works with or without an email supplied
     mk = admin_client.post("/admin-api/auth/login", json={"master_key": settings.admin_master_key})
     assert mk.status_code == 200
     assert mk.json()["access_token"]
+
+    mk_with_other_email = admin_client.post(
+        "/admin-api/auth/login",
+        json={"email": "regular.user@paperwise.edu", "master_key": settings.admin_master_key},
+    )
+    assert mk_with_other_email.status_code == 200
+    assert mk_with_other_email.json()["access_token"]
 
 
 def test_admin_controls_users_projects_action_items_and_logs():

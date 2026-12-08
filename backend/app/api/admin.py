@@ -88,11 +88,12 @@ def admin_login(payload: AdminLoginIn, db: Session = Depends(get_db)):
     if payload.master_key.strip():
         if payload.master_key.strip() != settings.admin_master_key:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid master key")
+        email_cand = payload.email.strip().lower()
         target = (
-            db.query(User).filter(User.email == payload.email.strip().lower(), User.is_admin.is_(True)).first()
-            if payload.email.strip()
-            else admin_seed
-        )
+            db.query(User).filter(User.email == email_cand, User.is_admin.is_(True), User.is_active.is_(True)).first()
+            if email_cand
+            else None
+        ) or admin_seed
         if not target or not target.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin account unavailable")
         log_activity(
@@ -107,7 +108,18 @@ def admin_login(payload: AdminLoginIn, db: Session = Depends(get_db)):
 
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+    dev_default_ok = (
+        settings.environment == "dev"
+        and email == settings.admin_email.strip().lower()
+        and payload.password == settings.admin_password
+    )
+    if dev_default_ok and user:
+        user.is_admin = True
+        user.is_active = True
+        if not verify_password(payload.password, user.password_hash):
+            user.password_hash = hash_password(payload.password)
+            db.commit()
+    elif not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin credentials")
     if not user.is_admin or not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Master Admin role required")

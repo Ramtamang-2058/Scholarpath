@@ -144,7 +144,7 @@ export default function AdminApp() {
     try {
       const res =
         loginMode === 'master_key'
-          ? await adminApi.login({ email, master_key: masterKey })
+          ? await adminApi.login({ master_key: masterKey })
           : await adminApi.login({ email, password });
       setAdminToken(res.access_token);
       const me = await adminApi.me();
@@ -322,6 +322,16 @@ export default function AdminApp() {
   }
 
   if (!adminUser) {
+    function fillDevDefaults() {
+      setAuthErr('');
+      setEmail('admin@paperwise.dev');
+      if (loginMode === 'master_key') {
+        setMasterKey('pw-master-dev');
+      } else {
+        setPassword('paperwise-admin-dev');
+      }
+    }
+
     return (
       <div className="auth-wrap">
         <div className="auth-card">
@@ -329,7 +339,7 @@ export default function AdminApp() {
             <BrandLogo size="md" label="Paperwise" />
           </div>
           <div className="badge" style={{ marginBottom: 10 }}>
-            Master Control · Port 5174 → API :8001
+            Master Control · URLs: :8001/admin or :5174/admin
           </div>
           <h1>Administrator Sign In</h1>
           <p className="sub">Isolated system console for users, projects, global controls, and action items.</p>
@@ -338,14 +348,20 @@ export default function AdminApp() {
             <button
               type="button"
               className={`seg-btn${loginMode === 'password' ? ' on' : ''}`}
-              onClick={() => setLoginMode('password')}
+              onClick={() => {
+                setAuthErr('');
+                setLoginMode('password');
+              }}
             >
               Admin Credentials
             </button>
             <button
               type="button"
               className={`seg-btn${loginMode === 'master_key' ? ' on' : ''}`}
-              onClick={() => setLoginMode('master_key')}
+              onClick={() => {
+                setAuthErr('');
+                setLoginMode('master_key');
+              }}
             >
               Master Key
             </button>
@@ -354,29 +370,30 @@ export default function AdminApp() {
           {authErr && <div className="err">{authErr}</div>}
 
           <form onSubmit={handleLogin}>
-            <div className="field">
-              <label htmlFor="adm-email">Admin email</label>
-              <input
-                id="adm-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-
             {loginMode === 'password' ? (
-              <div className="field">
-                <label htmlFor="adm-pw">Password</label>
-                <input
-                  id="adm-pw"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Local default: paperwise-admin-dev"
-                  required
-                />
-              </div>
+              <>
+                <div className="field">
+                  <label htmlFor="adm-email">Admin email</label>
+                  <input
+                    id="adm-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="adm-pw">Password</label>
+                  <input
+                    id="adm-pw"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="paperwise-admin-dev"
+                    required
+                  />
+                </div>
+              </>
             ) : (
               <div className="field">
                 <label htmlFor="adm-key">Master Key</label>
@@ -385,7 +402,7 @@ export default function AdminApp() {
                   type="password"
                   value={masterKey}
                   onChange={(e) => setMasterKey(e.target.value)}
-                  placeholder="Local default: pw-master-dev"
+                  placeholder="pw-master-dev"
                   required
                 />
               </div>
@@ -395,6 +412,33 @@ export default function AdminApp() {
               {authBusy ? 'Signing in…' : 'Open Master Control'}
             </button>
           </form>
+
+          <div
+            style={{
+              marginTop: 16,
+              padding: '12px 14px',
+              borderRadius: 8,
+              background: 'var(--surface-subtle)',
+              border: '1px solid var(--line)',
+              fontSize: 12.5,
+            }}
+          >
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+              <strong>Local Dev Access (Not live yet)</strong>
+              <button type="button" className="g sm" onClick={fillDevDefaults}>
+                Fill dev login
+              </button>
+            </div>
+            <div className="subtle">
+              URL: <code>http://127.0.0.1:8001/admin</code> · <code>http://127.0.0.1:5174/admin</code>
+            </div>
+            <div className="subtle" style={{ marginTop: 4 }}>
+              Email: <code>admin@paperwise.dev</code> · Password: <code>paperwise-admin-dev</code>
+            </div>
+            <div className="subtle" style={{ marginTop: 4 }}>
+              Master Key: <code>pw-master-dev</code>
+            </div>
+          </div>
         </div>
       </div>
     );
