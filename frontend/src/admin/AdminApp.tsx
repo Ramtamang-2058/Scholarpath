@@ -333,111 +333,110 @@ export default function AdminApp() {
     }
 
     return (
-      <div className="auth-wrap">
-        <div className="auth-card">
-          <div style={{ marginBottom: 14 }}>
-            <BrandLogo size="md" label="Paperwise" />
-          </div>
-          <div className="badge" style={{ marginBottom: 10 }}>
-            Master Control · URLs: :8001/admin or :5174/admin
-          </div>
-          <h1>Administrator Sign In</h1>
-          <p className="sub">Isolated system console for users, projects, global controls, and action items.</p>
+      <div className="auth card">
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <BrandLogo size="lg" label="Paperwise" />
+          <span className="badge" style={{ width: 'auto' }}>Master Control</span>
+        </div>
+        <h1 style={{ fontSize: 24, marginBottom: 4 }}>Administrator Sign In</h1>
+        <p className="hint" style={{ marginBottom: 16 }}>
+          Manage users, global switches, studies, and action items on port 8001.
+        </p>
 
-          <div className="seg" style={{ marginBottom: 16 }}>
-            <button
-              type="button"
-              className={`seg-btn${loginMode === 'password' ? ' on' : ''}`}
-              onClick={() => {
-                setAuthErr('');
-                setLoginMode('password');
-              }}
-            >
-              Admin Credentials
-            </button>
-            <button
-              type="button"
-              className={`seg-btn${loginMode === 'master_key' ? ' on' : ''}`}
-              onClick={() => {
-                setAuthErr('');
-                setLoginMode('master_key');
-              }}
-            >
-              Master Key
-            </button>
-          </div>
+        <div className="seg" role="tablist" aria-label="Admin sign in mode" style={{ marginBottom: 18 }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={loginMode === 'password'}
+            className={`seg-btn${loginMode === 'password' ? ' on' : ''}`}
+            onClick={() => {
+              setAuthErr('');
+              setLoginMode('password');
+            }}
+          >
+            Admin Credentials
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={loginMode === 'master_key'}
+            className={`seg-btn${loginMode === 'master_key' ? ' on' : ''}`}
+            onClick={() => {
+              setAuthErr('');
+              setLoginMode('master_key');
+            }}
+          >
+            Master Key
+          </button>
+        </div>
 
-          {authErr && <div className="err">{authErr}</div>}
+        {authErr && <div className="err">{authErr}</div>}
 
-          <form onSubmit={handleLogin}>
-            {loginMode === 'password' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="adm-email">Admin email</label>
-                  <input
-                    id="adm-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="adm-pw">Password</label>
-                  <input
-                    id="adm-pw"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="paperwise-admin-dev"
-                    required
-                  />
-                </div>
-              </>
-            ) : (
+        <form onSubmit={handleLogin}>
+          {loginMode === 'password' ? (
+            <>
               <div className="field">
-                <label htmlFor="adm-key">Master Key</label>
+                <label htmlFor="adm-email">Admin email</label>
                 <input
-                  id="adm-key"
-                  type="password"
-                  value={masterKey}
-                  onChange={(e) => setMasterKey(e.target.value)}
-                  placeholder="pw-master-dev"
+                  id="adm-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   required
                 />
               </div>
-            )}
+              <div className="field">
+                <label htmlFor="adm-pw">Password</label>
+                <input
+                  id="adm-pw"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter admin password"
+                  required
+                />
+              </div>
+            </>
+          ) : (
+            <div className="field">
+              <label htmlFor="adm-key">Master Key</label>
+              <input
+                id="adm-key"
+                type="password"
+                value={masterKey}
+                onChange={(e) => setMasterKey(e.target.value)}
+                placeholder="Enter master key"
+                required
+              />
+            </div>
+          )}
 
-            <button type="submit" className="b" style={{ width: '100%' }} disabled={authBusy}>
-              {authBusy ? 'Signing in…' : 'Open Master Control'}
+          <button type="submit" className="b" style={{ width: '100%' }} disabled={authBusy}>
+            {authBusy ? 'Signing in…' : 'Open Master Control'}
+          </button>
+        </form>
+
+        <div
+          style={{
+            marginTop: 18,
+            padding: '12px 14px',
+            borderRadius: 8,
+            background: 'var(--surface-subtle)',
+            border: '1px solid var(--line)',
+            fontSize: 12.5,
+          }}
+        >
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <strong>Local Dev Access</strong>
+            <button type="button" className="g sm" onClick={fillDevDefaults}>
+              Fill dev login
             </button>
-          </form>
-
-          <div
-            style={{
-              marginTop: 16,
-              padding: '12px 14px',
-              borderRadius: 8,
-              background: 'var(--surface-subtle)',
-              border: '1px solid var(--line)',
-              fontSize: 12.5,
-            }}
-          >
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-              <strong>Local Dev Access (Not live yet)</strong>
-              <button type="button" className="g sm" onClick={fillDevDefaults}>
-                Fill dev login
-              </button>
-            </div>
-            <div className="subtle">
-              URL: <code>http://127.0.0.1:8001/admin</code> · <code>http://127.0.0.1:5174/admin</code>
-            </div>
-            <div className="subtle" style={{ marginTop: 4 }}>
-              Email: <code>admin@paperwise.dev</code> · Password: <code>paperwise-admin-dev</code>
-            </div>
-            <div className="subtle" style={{ marginTop: 4 }}>
-              Master Key: <code>pw-master-dev</code>
-            </div>
+          </div>
+          <div className="subtle">
+            Email: <code>admin@paperwise.dev</code>
+          </div>
+          <div className="subtle" style={{ marginTop: 3 }}>
+            Password: <code>paperwise-admin-dev</code> · Key: <code>pw-master-dev</code>
           </div>
         </div>
       </div>
