@@ -41,7 +41,11 @@ from app.schemas.project import (
     SectionUpsert,
     VersionCreate,
 )
-from app.services.agents import build_selective_context_bus, run_multi_agent_pipeline
+from app.services.agents import (
+    build_selective_context_bus,
+    humanize_all_sections,
+    run_multi_agent_pipeline,
+)
 from app.services.ai import (
     analyze_paper,
     audit_manuscript,
@@ -1631,4 +1635,19 @@ def run_agents(
         figures=[_figure_out(f) for f in figures],
         references=[_ref_out(r) for r in refs],
         target_section=target_section,
+    )
+
+
+@router.post("/{project_id}/agents/humanize-all")
+def run_humanize_all(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Run Athena Voice section-by-section across all drafted sections."""
+    project = _owned_project(project_id, db, user)
+    sections = db.query(Section).filter(Section.project_id == project_id).order_by(Section.id.asc()).all()
+    return humanize_all_sections(
+        project=_project_out(project),
+        sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain, "word_count": s.word_count} for s in sections],
     )

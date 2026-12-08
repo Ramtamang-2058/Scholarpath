@@ -7,6 +7,7 @@ import type {
   DataAnalysisResult,
   DiscussMessage,
   Figure,
+  HumanizeAllResponse,
   HumanizeResponse,
   Project,
   ProjectDetail,
@@ -205,6 +206,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ target_section }),
     }),
+  humanizeAllSections: (id: number) =>
+    req<HumanizeAllResponse>(`/projects/${id}/agents/humanize-all`, { method: 'POST' }),
 
   audit: (id: number) => req<AuditReport>(`/projects/${id}/audit`),
 

@@ -120,4 +120,12 @@ def test_data_analysis_image_scan_context_bus_and_multi_agent_pipeline():
     assert ag_res.status_code == 200, ag_res.text
     ag = ag_res.json()
     assert len(ag["agent_trace"]) == 5
+    assert ag["agent_trace"][0]["agent"] == "Athena Router"
     assert ag["voice_summary"]["suggestion_count"] >= 1
+
+    hum_all = client.post(f"/api/projects/{pid}/agents/humanize-all", headers=headers)
+    assert hum_all.status_code == 200, hum_all.text
+    h_data = hum_all.json()
+    assert h_data["agent"] == "Athena Voice"
+    assert h_data["section_count"] >= 1
+    assert h_data["sections"][0]["key"] == "intro"

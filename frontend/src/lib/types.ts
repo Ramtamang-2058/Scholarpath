@@ -278,3 +278,16 @@ export type AgentRunResponse = {
   audit_summary: AuditReport;
   grounded_points: AIPoint[];
 };
+
+export type HumanizeAllSectionResult = HumanizeResponse & {
+  key: string;
+  title: string;
+  original_text: string;
+};
+
+export type HumanizeAllResponse = {
+  agent: string;
+  section_count: number;
+  average_score: number;
+  sections: HumanizeAllSectionResult[];
+};

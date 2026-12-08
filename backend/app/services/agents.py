@@ -116,15 +116,15 @@ def run_multi_agent_pipeline(
 
     trace: list[dict] = []
 
-    # Agent 1: Router Agent (0 tokens)
+    # Agent 1: Athena Router (0 tokens)
     trace.append({
-        "agent": "Router Agent",
+        "agent": "Athena Router",
         "mode": "Local deterministic (0 tokens)",
         "action": f"Scoped run to '{target_section}' and selected {len(bus['packets'])} compact workspace packets.",
         "status": "done",
     })
 
-    # Agent 2: Literature Grounding Agent (local line pre-filter)
+    # Agent 2: Athena Ground (local line pre-filter)
     guidance = generate_guidance(
         section_key=target_section,
         text=target_text,
@@ -136,25 +136,25 @@ def run_multi_agent_pipeline(
     )
     grounded_count = sum(1 for p in guidance.get("points", []) if p.get("file_id") is not None)
     trace.append({
-        "agent": "Literature Grounding Agent",
+        "agent": "Athena Ground",
         "mode": "BM25/line filter + selective excerpt",
         "action": f"Matched {grounded_count} line-cited point(s) without sending full source files.",
         "status": "done",
     })
 
-    # Agent 3: Data & Image Scan Agent
+    # Agent 3: Athena Analyst (Data & Image Scan)
     scan_count = sum(1 for f in files_with_lines if (f.get("mime") or "").startswith("image/"))
     trace.append({
-        "agent": "Data & Image Scan Agent",
+        "agent": "Athena Analyst",
         "mode": "Local stats/image metadata (0 tokens)",
         "action": f"Verified {len(figures)} figure/table object(s) and {scan_count} scanned image source(s).",
         "status": "done",
     })
 
-    # Agent 4: Author Voice & Humanizer Agent
+    # Agent 4: Athena Voice (Humanizer)
     voice = humanize_draft(target_text, target_section, method=project.get("method", "qualitative"))
     trace.append({
-        "agent": "Voice & Humanizer Agent",
+        "agent": "Athena Voice",
         "mode": "Local rhythm/phrase analyzer",
         "action": (
             f"Voice score {voice['score']}/100 ({len(voice['suggestions'])} suggestion(s))."
@@ -164,10 +164,10 @@ def run_multi_agent_pipeline(
         "status": "done",
     })
 
-    # Agent 5: Finalizer Audit Agent
+    # Agent 5: Athena Verifier (Finalizer Audit)
     audit = audit_manuscript(project, sections, files_with_lines, figures, references)
     trace.append({
-        "agent": "Finalizer Audit Agent",
+        "agent": "Athena Verifier",
         "mode": "Cross-reference & ethics verifier",
         "action": f"{audit['plan_verdict']} ({len(audit['issues'])} flag(s), {len(audit['passes'])} pass(es)).",
         "status": "done",
@@ -180,4 +180,28 @@ def run_multi_agent_pipeline(
         "voice_summary": {"score": voice["score"], "cadence_note": voice["cadence_note"], "suggestion_count": len(voice["suggestions"])},
         "audit_summary": audit,
         "grounded_points": guidance.get("points", [])[:4],
+    }
+
+
+def humanize_all_sections(project: dict, sections: list[dict]) -> dict:
+    """Run Athena Voice sequentially across every drafted section in the manuscript."""
+    method = project.get("method", "qualitative")
+    results: list[dict] = []
+    for sec in sections:
+        txt = (sec.get("text_plain") or "").strip()
+        if not txt:
+            continue
+        analysis = humanize_draft(txt, sec["key"], method=method)
+        results.append({
+            "key": sec["key"],
+            "title": sec.get("title") or sec["key"],
+            "original_text": sec.get("text_plain") or "",
+            **analysis,
+        })
+    avg_score = round(sum(r["score"] for r in results) / len(results)) if results else 0
+    return {
+        "agent": "Athena Voice",
+        "section_count": len(results),
+        "average_score": avg_score,
+        "sections": results,
     }

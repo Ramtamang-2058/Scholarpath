@@ -53,12 +53,15 @@ export default function WriteView({
   const [preview, setPreview] = useState(false);
   const [previewScope, setPreviewScope] = useState<'section' | 'full'>('section');
   const [readAll, setReadAll] = useState(false);
-  const [aiTab, setAiTab] = useState<'discuss' | 'points' | 'draft' | 'voice'>('discuss');
+  const [aiTab, setAiTab] = useState<'discuss' | 'points' | 'draft'>('discuss');
   const [discussInput, setDiscussInput] = useState('');
   const [askInput, setAskInput] = useState('');
   const [askAnswer, setAskAnswer] = useState('');
   const [aiData, setAiData] = useState<AIGuidanceResponse | null>(null);
+  const [autoHumanizeDraft, setAutoHumanizeDraft] = useState(true);
+  const [humanizedDraftText, setHumanizedDraftText] = useState('');
   const [voiceData, setVoiceData] = useState<HumanizeResponse | null>(null);
+  const [showInlineVoice, setShowInlineVoice] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [expandedPts, setExpandedPts] = useState<Record<string, boolean>>({});
   const [newTheme, setNewTheme] = useState('');
@@ -114,23 +117,22 @@ export default function WriteView({
   };
 
   const loadGuidance = useCallback(
-    async (mode: 'points' | 'draft' | 'voice') => {
+    async (mode: 'points' | 'draft') => {
       setAiBusy(true);
       try {
-        if (mode === 'voice') {
+        const res = await api.aiGuidance(project.id, {
+          section_key: activeKey,
+          text: latestTextRef.current,
+          mode,
+          brief_text: state.brief_text,
+        });
+        setAiData(res);
+        if (mode === 'draft' && res.draft_reference) {
           const v = await api.humanizeDraft(project.id, {
-            text: latestTextRef.current,
+            text: res.draft_reference,
             section_key: activeKey,
           });
-          setVoiceData(v);
-        } else {
-          const res = await api.aiGuidance(project.id, {
-            section_key: activeKey,
-            text: latestTextRef.current,
-            mode,
-            brief_text: state.brief_text,
-          });
-          setAiData(res);
+          setHumanizedDraftText(v.polished_preview || res.draft_reference);
         }
       } catch {
         // Ignore transient errors
@@ -141,23 +143,27 @@ export default function WriteView({
     [project.id, activeKey, state.brief_text],
   );
 
+  async function runInlineHumanize() {
+    if (!currentText.trim()) {
+      toast('Write a few sentences first to run Athena Voice');
+      return;
+    }
+    setAiBusy(true);
+    try {
+      const v = await api.humanizeDraft(project.id, {
+        text: currentText,
+        section_key: activeKey,
+      });
+      setVoiceData(v);
+      setShowInlineVoice(true);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (aiTab === 'discuss') return;
     let active = true;
-    if (aiTab === 'voice') {
-      api
-        .humanizeDraft(project.id, {
-          text: latestTextRef.current,
-          section_key: activeKey,
-        })
-        .then((res) => {
-          if (active) setVoiceData(res);
-        })
-        .catch(() => {});
-      return () => {
-        active = false;
-      };
-    }
     api
       .aiGuidance(project.id, {
         section_key: activeKey,
@@ -165,8 +171,16 @@ export default function WriteView({
         mode: aiTab,
         brief_text: state.brief_text,
       })
-      .then((res) => {
-        if (active) setAiData(res);
+      .then(async (res) => {
+        if (!active) return;
+        setAiData(res);
+        if (aiTab === 'draft' && res.draft_reference) {
+          const v = await api.humanizeDraft(project.id, {
+            text: res.draft_reference,
+            section_key: activeKey,
+          });
+          if (active) setHumanizedDraftText(v.polished_preview || res.draft_reference);
+        }
       })
       .catch(() => {});
     return () => {
@@ -786,8 +800,12 @@ export default function WriteView({
         <div className={`split${hideAi ? ' one' : ''}`}>
           {!hideAi && (
             <aside className="ai">
+              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--acc)' }}>Athena Research AI</span>
+                <span className="badge ok">Grounded</span>
+              </div>
               <div className="seg" role="tablist" aria-label="AI guidance modes" style={{ marginBottom: 12, width: '100%' }}>
-                {(['discuss', 'points', 'draft', 'voice'] as const).map((m) => (
+                {(['discuss', 'points', 'draft'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -800,7 +818,7 @@ export default function WriteView({
                       if (m !== 'discuss') void loadGuidance(m);
                     }}
                   >
-                    {m === 'discuss' ? 'Discuss' : m === 'points' ? 'Points' : m === 'draft' ? 'Draft' : 'Voice'}
+                    {m === 'discuss' ? 'Discuss' : m === 'points' ? 'AI points' : 'AI draft'}
                   </button>
                 ))}
               </div>
@@ -918,109 +936,55 @@ export default function WriteView({
 
               {aiTab === 'draft' && (
                 <div>
-                  <div className="tag" style={{ margin: '2px 0 10px' }}>
-                    Reference only. Read it, then write in your own words.
+                  <div className="row" style={{ justifyContent: 'space-between', margin: '2px 0 10px' }}>
+                    <span className="tag">Reference only.</span>
+                    <label className="row" style={{ fontSize: 12.5, gap: 5, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={autoHumanizeDraft}
+                        onChange={(e) => setAutoHumanizeDraft(e.target.checked)}
+                      />
+                      Auto-humanize
+                    </label>
                   </div>
-                  <div className="dtx">
-                    {aiBusy && !aiData && <span className="tag">Preparing reference…</span>}
-                    {aiData?.draft_sentences.map((s, idx) => {
-                      const trashed = s.file_id !== null && !activeFileIds.has(s.file_id);
-                      return (
-                        <span key={idx}>
-                          {s.text}{' '}
-                          {s.file_id !== null ? (
-                            trashed ? (
-                              <span className="tag">[source removed] </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="sr"
-                                aria-label="Show source"
-                                onClick={() => onOpenLine(s.file_id!, s.line, s.text)}
-                              >
-                                {idx + 1}
-                              </button>
-                            )
-                          ) : (
-                            <span className="tag">[no source] </span>
-                          )}{' '}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {aiTab === 'voice' && (
-                <div>
-                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                    <span className="tag">Humanizer &amp; cadence coach</span>
-                    <button
-                      type="button"
-                      className="g sm"
-                      onClick={() => void loadGuidance('voice')}
-                      disabled={aiBusy}
-                    >
-                      {aiBusy ? 'Checking…' : 'Refresh'}
-                    </button>
-                  </div>
-                  {!voiceData ? (
-                    <div className="tag">Analyzing your section voice…</div>
+                  {autoHumanizeDraft && humanizedDraftText ? (
+                    <div className="dtx">
+                      <div className="subtle" style={{ marginBottom: 6 }}>Athena Voice humanized reference:</div>
+                      {humanizedDraftText}
+                    </div>
                   ) : (
-                    <>
-                      <div className={voiceData.score >= 82 ? 'okbox' : 'warnbox'} style={{ marginBottom: 10 }}>
-                        <strong>Natural voice score: {voiceData.score}/100</strong>
-                        <div className="tag" style={{ marginTop: 3 }}>{voiceData.cadence_note}</div>
-                      </div>
-                      {voiceData.suggestions.length === 0 ? (
-                        <div className="tag">Clear, human academic cadence detected.</div>
-                      ) : (
-                        <>
-                          {voiceData.suggestions.map((sug, i) => (
-                            <div key={i} className="pt">
-                              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                                <span className="badge">{sug.kind}</span>
-                                {currentText.includes(sug.original) && (
-                                  <button
-                                    type="button"
-                                    className="g sm"
-                                    onClick={() => {
-                                      const next = currentText.replace(sug.original, sug.replacement);
-                                      onChangeText(activeKey, activeTitle, next);
-                                      toast('Applied voice edit');
-                                    }}
-                                  >
-                                    Apply
-                                  </button>
-                                )}
-                              </div>
-                              <div style={{ fontSize: 13 }}>
-                                <del>{sug.original}</del> → <ins>{sug.replacement}</ins>
-                              </div>
-                              <div className="subtle" style={{ marginTop: 4 }}>{sug.reason}</div>
-                            </div>
-                          ))}
-                          {voiceData.polished_preview && voiceData.polished_preview !== currentText && (
-                            <button
-                              type="button"
-                              className="b sm"
-                              style={{ marginTop: 8, width: '100%' }}
-                              onClick={() => {
-                                onChangeText(activeKey, activeTitle, voiceData.polished_preview);
-                                toast('Applied phrase cleanups');
-                              }}
-                            >
-                              Apply all phrase cleanups
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </>
+                    <div className="dtx">
+                      {aiBusy && !aiData && <span className="tag">Preparing reference…</span>}
+                      {aiData?.draft_sentences.map((s, idx) => {
+                        const trashed = s.file_id !== null && !activeFileIds.has(s.file_id);
+                        return (
+                          <span key={idx}>
+                            {s.text}{' '}
+                            {s.file_id !== null ? (
+                              trashed ? (
+                                <span className="tag">[source removed] </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="sr"
+                                  aria-label="Show source"
+                                  onClick={() => onOpenLine(s.file_id!, s.line, s.text)}
+                                >
+                                  {idx + 1}
+                                </button>
+                              )
+                            ) : (
+                              <span className="tag">[no source] </span>
+                            )}{' '}
+                          </span>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
 
-              {aiTab !== 'discuss' && aiTab !== 'voice' && (
+              {aiTab !== 'discuss' && (
                 <div className="pt" style={{ marginTop: 10 }}>
                   <form className="row" onSubmit={handleAsk}>
                     <input
@@ -1104,7 +1068,64 @@ export default function WriteView({
               >
                 + Heading
               </button>
+              <button
+                type="button"
+                className="g sm"
+                style={{ marginLeft: 'auto' }}
+                onClick={() => void runInlineHumanize()}
+                disabled={aiBusy}
+              >
+                {aiBusy ? 'Checking…' : 'Athena Humanize'}
+              </button>
             </div>
+
+            {showInlineVoice && voiceData && (
+              <div className="card" style={{ marginBottom: 12 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <strong>Athena Voice · Score {voiceData.score}/100</strong>
+                  <div className="row">
+                    {voiceData.polished_preview && voiceData.polished_preview !== currentText && (
+                      <button
+                        type="button"
+                        className="b sm"
+                        onClick={() => {
+                          onChangeText(activeKey, activeTitle, voiceData.polished_preview);
+                          setShowInlineVoice(false);
+                          toast('Applied Athena Voice cleanups');
+                        }}
+                      >
+                        Apply all cleanups
+                      </button>
+                    )}
+                    <button type="button" className="g sm" onClick={() => setShowInlineVoice(false)}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+                <div className="tag" style={{ marginBottom: 8 }}>{voiceData.cadence_note}</div>
+                {voiceData.suggestions.map((sug, i) => (
+                  <div key={i} className="orow" style={{ padding: '6px 0' }}>
+                    <div className="w" style={{ fontSize: 13 }}>
+                      <span className="badge" style={{ marginRight: 6 }}>{sug.kind}</span>
+                      <del>{sug.original}</del> → <ins>{sug.replacement}</ins>
+                      <div className="subtle">{sug.reason}</div>
+                    </div>
+                    {currentText.includes(sug.original) && (
+                      <button
+                        type="button"
+                        className="g sm"
+                        onClick={() => {
+                          onChangeText(activeKey, activeTitle, currentText.replace(sug.original, sug.replacement));
+                          toast('Applied edit');
+                        }}
+                      >
+                        Apply
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {showCitePopover && (
               <div className="card" style={{ marginBottom: 12 }} role="region" aria-label="Insert citation">

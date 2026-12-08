@@ -236,7 +236,7 @@ export default function ReviewExportView({
           className={`seg-btn${tab === 'agents' ? ' on' : ''}`}
           onClick={() => setTab('agents')}
         >
-          Agents &amp; Context
+          Athena AI
         </button>
         <button
           type="button"
@@ -272,6 +272,7 @@ export default function ReviewExportView({
           projectId={project.id}
           sections={sections}
           onBeforeRun={onBeforeExportOrAudit}
+          onReload={onReload}
           toast={toast}
         />
       )}
