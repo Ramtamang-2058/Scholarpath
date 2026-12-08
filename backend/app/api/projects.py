@@ -46,6 +46,7 @@ from app.services.agents import (
     humanize_all_sections,
     run_multi_agent_pipeline,
 )
+from app.services.control_state import log_activity
 from app.services.ai import (
     analyze_paper,
     audit_manuscript,
@@ -308,6 +309,17 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db), user: 
     )
     db.add(snap)
     db.commit()
+    log_activity(
+        db,
+        actor_email=user.email,
+        actor_role="user",
+        category="project",
+        action="project.created",
+        target_type="project",
+        target_id=project.id,
+        detail={"title": project.title, "doc_type": project.doc_type},
+        port=settings.main_port,
+    )
     return _project_out(project)
 
 
@@ -1273,6 +1285,17 @@ def export_docx(project_id: int, db: Session = Depends(get_db), user: User = Dep
         references=[_ref_out(r) for r in refs],
     )
     safe_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", project.title).strip("_") or "paperwise"
+    log_activity(
+        db,
+        actor_email=user.email,
+        actor_role="user",
+        category="project",
+        action="project.exported_docx",
+        target_type="project",
+        target_id=project.id,
+        detail={"title": project.title},
+        port=settings.main_port,
+    )
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1628,7 +1651,7 @@ def run_agents(
         }
         for f in files
     ]
-    return run_multi_agent_pipeline(
+    out = run_multi_agent_pipeline(
         project=_project_out(project),
         sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain, "word_count": s.word_count} for s in sections],
         files_with_lines=files_with_lines,
@@ -1636,6 +1659,18 @@ def run_agents(
         references=[_ref_out(r) for r in refs],
         target_section=target_section,
     )
+    log_activity(
+        db,
+        actor_email=user.email,
+        actor_role="user",
+        category="agent",
+        action="athena.pipeline_run",
+        target_type="project",
+        target_id=project.id,
+        detail={"target_section": target_section, "token_savings_pct": out["context_bus"].get("token_savings_pct", 0)},
+        port=settings.main_port,
+    )
+    return out
 
 
 @router.post("/{project_id}/agents/humanize-all")

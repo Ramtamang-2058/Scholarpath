@@ -18,6 +18,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(255), default="")
     password_hash: Mapped[str] = mapped_column(String(255))
     plan: Mapped[str] = mapped_column(String(32), default="free")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     projects: Mapped[list["Project"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
@@ -159,3 +161,49 @@ class ScreeningItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped[Project] = relationship(back_populates="screening_items")
+
+
+class SystemControl(Base):
+    __tablename__ = "system_controls"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    allow_registration: Mapped[bool] = mapped_column(Boolean, default=True)
+    maintenance_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    maintenance_message: Mapped[str] = mapped_column(Text, default="")
+    default_plan: Mapped[str] = mapped_column(String(32), default="free")
+    ai_mode_override: Mapped[str] = mapped_column(String(32), default="auto")
+    announcement_banner: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ActionItem(Base):
+    __tablename__ = "action_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(32), default="operations")
+    priority: Mapped[str] = mapped_column(String(16), default="medium")  # low | medium | high | critical
+    status: Mapped[str] = mapped_column(String(16), default="todo")  # todo | in_progress | blocked | done
+    assignee: Mapped[str] = mapped_column(String(120), default="Admin")
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    due_note: Mapped[str] = mapped_column(String(120), default="")
+    created_by: Mapped[str] = mapped_column(String(255), default="admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor_email: Mapped[str] = mapped_column(String(255), default="system", index=True)
+    actor_role: Mapped[str] = mapped_column(String(32), default="user")
+    category: Mapped[str] = mapped_column(String(32), default="system", index=True)
+    action: Mapped[str] = mapped_column(String(120))
+    target_type: Mapped[str] = mapped_column(String(64), default="")
+    target_id: Mapped[str] = mapped_column(String(64), default="")
+    detail_json: Mapped[str] = mapped_column(Text, default="{}")
+    port: Mapped[int] = mapped_column(Integer, default=8000)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)

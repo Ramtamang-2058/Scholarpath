@@ -64,6 +64,15 @@ Instead of dumping your entire workspace into a single massive prompt, Paperwise
 
 ---
 
+### 5. Master Control Admin Console (Isolated Ports `5174` / `8001`)
+Manage platform users, plans, global switches (`allow_registration`, `maintenance_mode`, AI mode), study stages, live activity logs, and operational **Action Items** on an isolated admin plane in the exact same editorial design language.
+
+<p align="center">
+  <img src="docs/images/screen-master-control.png" alt="Paperwise Master Control Console — telemetry, global switches, and action items" width="100%" />
+</p>
+
+---
+
 ## Architecture Highlights
 
 | Specialist Agent | Responsibility | Context Shared |
@@ -110,13 +119,26 @@ npm run dev
 
 Open **http://127.0.0.1:5173** (proxies `/api` requests to FastAPI on `http://127.0.0.1:8000`).
 
-### 3. Tests & Quality Checks
+### 3. Master Control Admin Console (Dedicated Ports)
+Paperwise isolates system administration, user/plan governance, global switches, and action-item tracking on dedicated ports:
+
 ```bash
-# Backend test suite
+# Admin API (port 8001)
+cd backend && .venv/bin/uvicorn app.admin_main:app --host 127.0.0.1 --port 8001
+
+# Admin UI (port 5174)
+cd frontend && npm run dev:admin
+```
+
+Open **http://127.0.0.1:5174/admin.html** (proxies `/admin-api` to `http://127.0.0.1:8001`). Local dev credentials default to `admin@paperwise.dev` / `paperwise-admin-dev` (or master key `pw-master-dev`) via `app/core/config.py`.
+
+### 4. Tests & Quality Checks
+```bash
+# Backend test suite (Researcher API + Admin Control port isolation)
 cd backend && .venv/bin/pytest -v
 
-# Frontend lint & production build
-cd frontend && npm run lint && npm run build
+# Frontend lint & production builds (Researcher + Admin)
+cd frontend && npm run lint && npm run build && npm run build:admin
 ```
 
 ---

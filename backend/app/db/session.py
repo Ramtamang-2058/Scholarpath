@@ -26,6 +26,10 @@ def ensure_schema():
     if not settings.database_url.startswith("sqlite"):
         return
     migrations = {
+        "users": [
+            ("is_active", "BOOLEAN DEFAULT 1"),
+            ("is_admin", "BOOLEAN DEFAULT 0"),
+        ],
         "projects": [
             ("topic", "TEXT DEFAULT ''"),
             ("stage", "VARCHAR(32) DEFAULT 'drafting'"),
