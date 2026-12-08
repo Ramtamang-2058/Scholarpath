@@ -12,6 +12,51 @@ import WriteView from '../components/WriteView';
 import { applyThemeAndTemplate, getSectionsForProject, wordCount } from '../lib/docEngine';
 import type { Project, ProjectDetail, User } from '../lib/types';
 
+type SidebarMode = 'open' | 'icons' | 'hidden';
+
+function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' | 'figures' | 'refs' | 'review' | 'settings' | 'logout' | 'menu' | 'icons' | 'hide' | 'open' }) {
+  const common = {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.75,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    className: 'side-ico',
+    'aria-hidden': true,
+  };
+  switch (name) {
+    case 'back':
+      return <svg {...common}><path d="M19 12H5" /><path d="M12 19l-7-7 7-7" /></svg>;
+    case 'plan':
+      return <svg {...common}><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>;
+    case 'playground':
+      return <svg {...common}><circle cx="12" cy="5" r="2.5" /><circle cx="5.5" cy="18" r="2.5" /><circle cx="18.5" cy="18" r="2.5" /><path d="M10.5 7l-3.5 8.5M13.5 7l3.5 8.5M8 18h8" /></svg>;
+    case 'sources':
+      return <svg {...common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>;
+    case 'figures':
+      return <svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 21V9" /></svg>;
+    case 'refs':
+      return <svg {...common}><path d="M4 6h16M4 12h10M4 18h14" /></svg>;
+    case 'review':
+      return <svg {...common}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><path d="M9 15l2 2 4-4" /></svg>;
+    case 'settings':
+      return <svg {...common}><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>;
+    case 'logout':
+      return <svg {...common}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>;
+    case 'icons':
+      return <svg {...common}><polyline points="11 17 6 12 11 7" /><polyline points="18 17 13 12 18 7" /></svg>;
+    case 'open':
+      return <svg {...common}><polyline points="13 17 18 12 13 7" /><polyline points="6 17 11 12 6 7" /></svg>;
+    case 'hide':
+      return <svg {...common}><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>;
+    default:
+      return <svg {...common}><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="18" x2="21" y2="18" /></svg>;
+  }
+}
+
 type ResolvedNav = {
   view: 'plan' | 'playground' | 'sources' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
   secKey?: string;
@@ -105,7 +150,16 @@ export default function WorkspacePage({
   const [toastMsg, setToastMsg] = useState('');
   const [themeMode, setThemeMode] = useState<string>(() => localStorage.getItem('pw_theme') || 'auto');
   const [autoSave, setAutoSave] = useState<boolean>(() => localStorage.getItem('pw_autosave') !== '0');
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => {
+    const saved = localStorage.getItem('pw_sidebar');
+    return saved === 'icons' || saved === 'hidden' ? saved : 'open';
+  });
   const [err, setErr] = useState('');
+
+  function changeSidebarMode(next: SidebarMode) {
+    setSidebarMode(next);
+    localStorage.setItem('pw_sidebar', next);
+  }
 
   const textMapRef = useRef<Record<string, string>>({});
   const dirtySectionsRef = useRef<Set<string>>(new Set());
@@ -444,81 +498,151 @@ export default function WorkspacePage({
   }
 
   const activeFileCount = detail.files.filter((f) => f.status !== 'trash').length;
+  const isIcons = sidebarMode === 'icons';
+  const isHidden = sidebarMode === 'hidden';
 
   return (
-    <div className="app">
-      <nav className="side" aria-label="Workspace navigation">
-        <div className="side-top">
-          <div className="brand">{detail.project.title || 'Paperwise'}</div>
-          <div className="sub">
-            {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
-          </div>
-          <button type="button" className="nb" onClick={handleBackClick}>
-            ← All projects
-          </button>
-        </div>
-
-        <div className="side-items">
-          <div className="lbl">Workflow</div>
-          <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} onClick={() => navigateTo('plan')}>
-            <span>Plan</span>
-          </button>
-          <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} onClick={() => navigateTo('playground')}>
-            <span>Playground</span>
-            {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
-              <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
+    <div className={`app${isIcons ? ' rail' : isHidden ? ' no-side' : ''}`}>
+      {!isHidden && (
+        <nav className={`side${isIcons ? ' rail' : ''}`} aria-label="Workspace navigation">
+          <div className="side-top">
+            <div className="side-head">
+              {!isIcons && <div className="brand">{detail.project.title || 'Paperwise'}</div>}
+              <div className="side-controls">
+                <button
+                  type="button"
+                  className="side-ctrl-btn"
+                  title={isIcons ? 'Expand sidebar' : 'Collapse to small icons'}
+                  aria-label={isIcons ? 'Expand sidebar' : 'Collapse to small icons'}
+                  onClick={() => changeSidebarMode(isIcons ? 'open' : 'icons')}
+                >
+                  <SideIcon name={isIcons ? 'open' : 'icons'} />
+                </button>
+                <button
+                  type="button"
+                  className="side-ctrl-btn"
+                  title="Hide sidebar for full writing space"
+                  aria-label="Hide sidebar"
+                  onClick={() => changeSidebarMode('hidden')}
+                >
+                  <SideIcon name="hide" />
+                </button>
+              </div>
+            </div>
+            {!isIcons && (
+              <div className="sub">
+                {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
+              </div>
             )}
-          </button>
-          <button type="button" className={`nb${view === 'sources' ? ' on' : ''}`} onClick={() => navigateTo('sources')}>
-            <span>Sources</span>
-            {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
-          </button>
+            <button type="button" className="nb" title="All projects" onClick={handleBackClick}>
+              <SideIcon name="back" />
+              {!isIcons && <span>All projects</span>}
+            </button>
+          </div>
 
-          <div className="lbl">Sections</div>
-          {sections.map((s) => {
-            const wc = sectionWordTotal(s.key);
-            const on = view === 'write' && activeSection?.key === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                className={`nb${on ? ' on' : ''}`}
-                onClick={() => navigateTo('write', s.key)}
-              >
-                <span className={`d${wc > 0 ? ' f' : on ? ' cur' : ''}`} />
-                <span>{s.title}</span>
-                {wc > 0 && <span className="nb-meta">{wc}</span>}
-              </button>
-            );
-          })}
+          <div className="side-items">
+            {!isIcons && <div className="lbl">Workflow</div>}
+            <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} title="Plan" onClick={() => navigateTo('plan')}>
+              <SideIcon name="plan" />
+              {!isIcons && <span>Plan</span>}
+            </button>
+            <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} title="Playground & Concept Map" onClick={() => navigateTo('playground')}>
+              <SideIcon name="playground" />
+              {!isIcons && (
+                <>
+                  <span>Playground</span>
+                  {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
+                    <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
+                  )}
+                </>
+              )}
+            </button>
+            <button type="button" className={`nb${view === 'sources' ? ' on' : ''}`} title={`Sources (${activeFileCount})`} onClick={() => navigateTo('sources')}>
+              <SideIcon name="sources" />
+              {!isIcons && (
+                <>
+                  <span>Sources</span>
+                  {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
+                </>
+              )}
+            </button>
 
-          <div className="lbl">Assets</div>
-          <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} onClick={() => navigateTo('figures')}>
-            <span>Tables &amp; Figures</span>
-            {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
-          </button>
-          <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} onClick={() => navigateTo('refs')}>
-            <span>References</span>
-            {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
-          </button>
+            {!isIcons && <div className="lbl">Sections</div>}
+            {sections.map((s, idx) => {
+              const wc = sectionWordTotal(s.key);
+              const on = view === 'write' && activeSection?.key === s.key;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  className={`nb${on ? ' on' : ''}`}
+                  title={`${s.title}${wc > 0 ? ` (${wc} words)` : ''}`}
+                  onClick={() => navigateTo('write', s.key)}
+                >
+                  <span className={`d${wc > 0 ? ' f' : on ? ' cur' : ''}`} />
+                  {isIcons ? (
+                    <span className="side-sec-num">{idx + 1}</span>
+                  ) : (
+                    <>
+                      <span className="nb-label">{s.title}</span>
+                      {wc > 0 && <span className="nb-meta">{wc}</span>}
+                    </>
+                  )}
+                </button>
+              );
+            })}
 
-          <div className="lbl">Finish</div>
-          <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} onClick={() => navigateTo('review')}>
-            <span>Review &amp; Export</span>
-          </button>
+            {!isIcons && <div className="lbl">Assets</div>}
+            <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} title={`Tables & Figures (${detail.figures.length})`} onClick={() => navigateTo('figures')}>
+              <SideIcon name="figures" />
+              {!isIcons && (
+                <>
+                  <span>Tables &amp; Figures</span>
+                  {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
+                </>
+              )}
+            </button>
+            <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} title={`References (${detail.references.length})`} onClick={() => navigateTo('refs')}>
+              <SideIcon name="refs" />
+              {!isIcons && (
+                <>
+                  <span>References</span>
+                  {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
+                </>
+              )}
+            </button>
 
-          <div className="grow" />
-          <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} onClick={() => navigateTo('settings')}>
-            <span>Format &amp; Settings</span>
-          </button>
-          <button type="button" className="nb" onClick={handleLogoutClick}>
-            <span>Sign out</span>
-          </button>
-          <div className="subtle side-email" style={{ padding: '4px 10px' }}>{user.email}</div>
-        </div>
-      </nav>
+            {!isIcons && <div className="lbl">Finish</div>}
+            <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} title="Review & Export" onClick={() => navigateTo('review')}>
+              <SideIcon name="review" />
+              {!isIcons && <span>Review &amp; Export</span>}
+            </button>
+
+            <div className="grow" />
+            <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} title="Format & Settings" onClick={() => navigateTo('settings')}>
+              <SideIcon name="settings" />
+              {!isIcons && <span>Format &amp; Settings</span>}
+            </button>
+            <button type="button" className="nb" title="Sign out" onClick={handleLogoutClick}>
+              <SideIcon name="logout" />
+              {!isIcons && <span>Sign out</span>}
+            </button>
+            {!isIcons && <div className="subtle side-email" style={{ padding: '4px 10px' }}>{user.email}</div>}
+          </div>
+        </nav>
+      )}
 
       <main className="main">
+        {isHidden && (
+          <div className="side-restore-bar">
+            <button type="button" className="g sm" onClick={() => changeSidebarMode('open')}>
+              <SideIcon name="menu" /> Show sidebar
+            </button>
+            <button type="button" className="g sm" onClick={() => changeSidebarMode('icons')}>
+              <SideIcon name="icons" /> Small icons
+            </button>
+          </div>
+        )}
         {err && <div className="err">{err}</div>}
 
         {view === 'plan' && (
