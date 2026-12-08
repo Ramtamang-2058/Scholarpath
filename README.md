@@ -1,29 +1,106 @@
-# Paperwise
+<div align="center">
+  <img src="frontend/public/favicon.svg" alt="Paperwise nib-folio logo" width="68" height="68" />
+  <h1>Paperwise</h1>
+  <p>
+    <strong>A quiet, source-grounded AI studio for academic research — from Proposal to Thesis or Journal Manuscript.</strong>
+  </p>
+  <p>
+    <code>React 19</code> · <code>FastAPI</code> · <code>Athena 5-Agent System</code> · <code>SPSS / Excel Data Lab</code> · <code>University .docx Export</code>
+  </p>
+</div>
 
-A quiet, source-grounded AI-guided workspace for professional researchers writing theses, research papers, and journal manuscripts.
+<p align="center">
+  <img src="docs/images/screen-study-home.png" alt="Paperwise Study Home — focused room-by-room workspace" width="100%" />
+</p>
 
-## Status
-Live full-stack application. See [paperwise-roadmap/PLAN.md](paperwise-roadmap/PLAN.md), [paperwise-roadmap/PROGRESS.md](paperwise-roadmap/PROGRESS.md), and [paperwise-roadmap/SUBTASKS.md](paperwise-roadmap/SUBTASKS.md).
+---
 
-## Stack
-- **Frontend**: React 19 + TypeScript + Vite (`Newsreader` & `Instrument Sans`, Paper/Ink/Slate/Auto themes, MathML formulas, Print Preview)
-- **Backend**: Python 3.12 + FastAPI + SQLAlchemy 2 + JWT auth
-- **Parsing & Export**: `pypdf` + `python-docx` (line-level source indexing + template-driven `.docx` & `.md` export)
-- **DB**: SQLite dev (`scholarpath.db`) / Postgres-ready
-- **AI**: OpenAI-compatible provider abstraction (`OPENAI_*`) with line-grounded deterministic fallback
+## Why Paperwise?
 
-## Local development
+Most AI writing tools overwhelm researchers with sidebars, noisy widgets, and ungrounded hallucinated prose. **Paperwise** is built around one calm workspace at a time:
 
-### Backend
+1. **Stage-Gated Progression** — Start in **Stage 1 · Proposal Studio**; once approved, promote seamlessly into **Stage 2 · Thesis / Research Paper / Journal Manuscript** while carrying your Problem Statement & Aim forward into `Introduction`.
+2. **Zero-Shift Studio Chrome** — A single sticky top bar + `☰` overlay navigation drawer keeps every room steady with zero layout jumps (`54px` bar + `262px` overlay drawer).
+3. **Line-Level Grounding** — Every uploaded `.pdf`, `.docx`, `.txt`, `.csv`, or `.xlsx` is indexed line-by-line (`[filename · L42]`) so **Athena** and your manuscript always trace back to real evidence.
+4. **University Template Fidelity** — Upload your college or university `.docx` template to extract custom margins, fonts, and page dimensions directly into exported Word manuscripts.
+
+---
+
+## Product Tour
+
+### 1. Concept & Mindmap Playground (`Yes` / `No` Source Links)
+Generate an interactive Yes/No concept map directly from your topic and uploaded papers, filter supporting (`Yes`) vs. barrier/gap (`No`) connections, inspect node sources, or sketch rough ideas before moving into formal sections.
+
+<p align="center">
+  <img src="docs/images/screen-mindmap.png" alt="Concept & Mindmap Playground showing Yes/No links" width="100%" />
+</p>
+
+---
+
+### 2. Focused Writing Room + **Athena Research AI**
+Open one chapter at a time with **Discuss**, **AI Points**, and **AI Draft** modes, inline `+ Table`, `+ Figure`, `+ Equation` (MathML), `+ Cite`, live Print Preview, and section-by-section **Athena Humanize** checks that score cadence and catch robotic phrasing without altering citations.
+
+<p align="center">
+  <img src="docs/images/screen-write-studio.png" alt="Paperwise Write Studio with Athena Research AI and MathML editor" width="100%" />
+</p>
+
+---
+
+### 3. Data & Analysis Lab (Zero-LLM-Token Local Stats + Scans)
+Upload CSV/XLSX datasets, interview transcripts, or chart/method image scans. Clean empty rows, compute descriptive statistics and Pearson correlations locally at **0 LLM token cost**, evaluate Excel/SPSS formulas (`mean(Col)`, `sd(Col)`, `sum(Col)`, arithmetic), generate downloadable `.png` charts, and push compact findings directly to `Findings`.
+
+<p align="center">
+  <img src="docs/images/screen-data-lab.png" alt="Data & Analysis Lab showing descriptive stats and Pearson correlations" width="100%" />
+</p>
+
+---
+
+### 4. Athena Multi-Agent Pipeline & Selective Context Bus
+Instead of dumping your entire workspace into a single massive prompt, Paperwise routes specialized summaries through five lightweight agents (**Athena Router**, **Athena Ground**, **Athena Analyst**, **Athena Voice**, **Athena Verifier**) so **70–87% fewer tokens** are sent per run, then exports audit-checked `.docx` or `.md` manuscripts.
+
+<p align="center">
+  <img src="docs/images/screen-review-agents.png" alt="Athena Multi-Agent Selective Context Bus & Export" width="100%" />
+</p>
+
+---
+
+## Architecture Highlights
+
+| Specialist Agent | Responsibility | Context Shared |
+| :--- | :--- | :--- |
+| **Athena Router** | Picks the optimal model tier and active rooms per task | Current stage, target section, active room flags |
+| **Athena Ground** | Retrieves exact line-cited quotes `[file · L#]` for the active topic | Top matched source excerpts only |
+| **Athena Analyst** | Summarizes CSV/XLSX stats, correlations, and scanned figures | Compact statistical & qualitative digests (no raw tables) |
+| **Athena Voice** | Applies human cadence checks & university template tone | Target paragraph + voice metrics |
+| **Athena Verifier** | Checks ethics coverage, uncited references, and section hygiene | Audit diff + pass/attention flags |
+
+Read the full specification in [docs/ARCHITECTURE_AND_WORKSPACES.md](docs/ARCHITECTURE_AND_WORKSPACES.md) and UI rules in [docs/DESIGN_GUIDELINES.md](docs/DESIGN_GUIDELINES.md).
+
+---
+
+## Tech Stack
+
+- **Frontend**: React 19, TypeScript, Vite (`Newsreader`, `Instrument Sans`, `JetBrains Mono`, Paper / Ink / Slate / Auto themes, MathML formulas, Print Preview)
+- **Backend**: Python 3.12, FastAPI, SQLAlchemy 2, JWT Auth
+- **Document & Data Engines**: `pypdf`, `python-docx`, `openpyxl`, `Pillow` (line-level source indexing, chart PNG generation, template-driven `.docx` & `.md` export)
+- **Database**: SQLite (dev default: `scholarpath.db`) or PostgreSQL
+- **AI**: OpenAI-compatible provider abstraction (`OPENAI_*`) with deterministic line-grounded fallback
+
+---
+
+## Local Quickstart
+
+### 1. Backend
 ```bash
 cd backend
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .[dev]
 cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-### Frontend
+### 2. Frontend
 ```bash
 cd frontend
 npm install
@@ -31,11 +108,23 @@ cp .env.example .env
 npm run dev
 ```
 
-Frontend: http://127.0.0.1:5173 (proxies `/api` to backend on `127.0.0.1:8000`).
+Open **http://127.0.0.1:5173** (proxies `/api` requests to FastAPI on `http://127.0.0.1:8000`).
 
-## Docs
-- `docs/ARCHITECTURE_AND_WORKSPACES.md` - Multi-workspace selective context bus, multi-agent pipeline & token optimization plan
-- `paperwise-roadmap/` - Plan, live progress tracker, and subtask checklist
-- `PRODUCT.md` - Product blueprint
-- `docs/PROGRESS.md` - Milestone status summary
-- `docs/ENV.md` - Environment guidelines
+### 3. Tests & Quality Checks
+```bash
+# Backend test suite
+cd backend && .venv/bin/pytest -v
+
+# Frontend lint & production build
+cd frontend && npm run lint && npm run build
+```
+
+---
+
+## Documentation Index
+
+- [docs/DESIGN_GUIDELINES.md](docs/DESIGN_GUIDELINES.md) — Zero-shift layout rules, canvas widths, typography, and surface system
+- [docs/ARCHITECTURE_AND_WORKSPACES.md](docs/ARCHITECTURE_AND_WORKSPACES.md) — Multi-workspace Selective Context Bus & Athena 5-agent design
+- [docs/PROGRESS.md](docs/PROGRESS.md) — Milestone progress summary
+- [docs/ENV.md](docs/ENV.md) — Environment configuration notes
+- [paperwise-roadmap/](paperwise-roadmap/) — Master plan, backlog, and subtask checklists
