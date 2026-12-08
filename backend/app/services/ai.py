@@ -674,8 +674,9 @@ def generate_concept_map(
                 "source_lines": indexed,
                 "instruction": (
                     "Return JSON with keys: nodes (list of {id, label, role, summary, file_id, line}), "
-                    "edges (list of {id, source, target, label}). "
+                    "edges (list of {id, source, target, label, polarity}). "
                     "Roles must be one of: question, concept, evidence, method, gap. "
+                    "Polarity must be one of: yes, no, neutral. "
                     "Only cite file_id and line that appear in source_lines; otherwise null."
                 ),
             }
@@ -721,6 +722,7 @@ def generate_concept_map(
                         "source": str(e.get("source")),
                         "target": str(e.get("target")),
                         "label": str(e.get("label") or "relates to")[:40],
+                        "polarity": e.get("polarity") if e.get("polarity") in {"yes", "no", "neutral"} else "neutral",
                     }
                     for ei, e in enumerate(raw_edges)
                     if str(e.get("source")) in valid_ids and str(e.get("target")) in valid_ids
@@ -736,7 +738,7 @@ def generate_concept_map(
     c2 = terms[1].capitalize() if len(terms) > 1 else "Contextual Factor"
     c3 = terms[2].capitalize() if len(terms) > 2 else "Outcome Variable"
 
-    evidence_lines = _rank_lines_for_query(files, focus, limit=3)
+    evidence_lines = _rank_lines_for_query(files, focus, limit=6)
 
     nodes = [
         {
@@ -797,15 +799,20 @@ def generate_concept_map(
     ]
 
     edges = [
-        {"id": "e1", "source": "n_c1", "target": "n_q", "label": "frames"},
-        {"id": "e2", "source": "n_c2", "target": "n_q", "label": "explains"},
-        {"id": "e3", "source": "n_gap", "target": "n_q", "label": "motivates"},
-        {"id": "e4", "source": "n_m", "target": "n_gap", "label": "investigates"},
-        {"id": "e5", "source": "n_c1", "target": "n_c2", "label": "influences"},
+        {"id": "e1", "source": "n_c1", "target": "n_q", "label": "Yes · frames", "polarity": "yes"},
+        {"id": "e2", "source": "n_c2", "target": "n_q", "label": "Yes · explains", "polarity": "yes"},
+        {"id": "e3", "source": "n_gap", "target": "n_q", "label": "No · unresolved gap", "polarity": "no"},
+        {"id": "e4", "source": "n_m", "target": "n_gap", "label": "investigates", "polarity": "neutral"},
+        {"id": "e5", "source": "n_c1", "target": "n_c2", "label": "influences", "polarity": "yes"},
     ]
 
     for idx, ev in enumerate(evidence_lines):
         nid = f"n_ev{idx + 1}"
+        ex_low = ev["excerpt"].lower()
+        is_neg = any(w in ex_low for w in ("not studied", "rarely", "fell", "lack", "barrier", "however", "unreliable", "no significant", "gap", "limit"))
+        polarity = "no" if is_neg else "yes"
+        col = idx % 3
+        row = idx // 3
         nodes.append({
             "id": nid,
             "label": f"{ev['filename'][:22]} (L{ev['line']})",
@@ -814,24 +821,25 @@ def generate_concept_map(
             "file_id": ev["file_id"],
             "filename": ev["filename"],
             "line": ev["line"],
-            "x": 80 + idx * 260,
-            "y": 500,
+            "x": 80 + col * 260,
+            "y": 490 + row * 135,
         })
-        target = "n_c1" if idx == 0 else ("n_c2" if idx == 1 else "n_gap")
+        target = "n_gap" if is_neg else ("n_c1" if idx % 2 == 0 else "n_c2")
         edges.append({
             "id": f"eev{idx + 1}",
             "source": nid,
             "target": target,
-            "label": "evidences",
+            "label": "No · barrier / gap" if is_neg else "Yes · supports",
+            "polarity": polarity,
         })
 
     return {
         "nodes": nodes,
         "edges": edges,
         "note": (
-            f"Mapped from your topic and {len(evidence_lines)} source-line anchor(s)."
+            f"Mindmap built from {len(evidence_lines)} scanned document line(s) with Yes/No connections."
             if evidence_lines
-            else "Mapped from your topic. Upload papers in Sources to attach line-grounded evidence nodes."
+            else "Mindmap built from your topic. Upload papers in Literature Review to attach Yes/No evidence links."
         ),
     }
 

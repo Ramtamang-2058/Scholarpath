@@ -49,7 +49,9 @@ export default function PlaygroundConceptView({
   const [newLabel, setNewLabel] = useState('');
   const [newRole, setNewRole] = useState<ConceptNode['role']>('concept');
   const [connectTarget, setConnectTarget] = useState('');
-  const [connectLabel, setConnectLabel] = useState('relates to');
+  const [connectLabel, setConnectLabel] = useState('Yes · supports');
+  const [connectPolarity, setConnectPolarity] = useState<'yes' | 'no' | 'neutral'>('yes');
+  const [edgeFilter, setEdgeFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [briefTargetSec, setBriefTargetSec] = useState(sections[0]?.key || 'intro');
 
   // Scratchpad & Humanizer state
@@ -139,6 +141,7 @@ export default function PlaygroundConceptView({
       source: selectedNode.id,
       target: connectTarget,
       label: connectLabel.trim() || 'relates to',
+      polarity: connectPolarity,
     };
     await saveMap({ ...mapData, edges: [...mapData.edges, edge] });
     setConnectTarget('');
@@ -281,6 +284,17 @@ export default function PlaygroundConceptView({
                 </form>
               </div>
               <div className="row">
+                <div className="seg" role="tablist" aria-label="Filter mindmap connections">
+                  <button type="button" className={`seg-btn${edgeFilter === 'all' ? ' on' : ''}`} onClick={() => setEdgeFilter('all')}>
+                    All links
+                  </button>
+                  <button type="button" className={`seg-btn${edgeFilter === 'yes' ? ' on' : ''}`} onClick={() => setEdgeFilter('yes')}>
+                    Yes (Supports)
+                  </button>
+                  <button type="button" className={`seg-btn${edgeFilter === 'no' ? ' on' : ''}`} onClick={() => setEdgeFilter('no')}>
+                    No (Gaps / Barriers)
+                  </button>
+                </div>
                 <select
                   value={briefTargetSec}
                   onChange={(e) => setBriefTargetSec(e.target.value)}
@@ -337,8 +351,16 @@ export default function PlaygroundConceptView({
                       <marker id="pw-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                         <path d="M0,1 L7,4 L0,7 Z" fill="var(--mute)" />
                       </marker>
+                      <marker id="pw-arrow-yes" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                        <path d="M0,1 L7,4 L0,7 Z" fill="var(--ok)" />
+                      </marker>
+                      <marker id="pw-arrow-no" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                        <path d="M0,1 L7,4 L0,7 Z" fill="var(--warn)" />
+                      </marker>
                     </defs>
-                    {mapData.edges.map((edge) => {
+                    {mapData.edges
+                      .filter((edge) => edgeFilter === 'all' || (edge.polarity || 'neutral') === edgeFilter)
+                      .map((edge) => {
                       const src = mapData.nodes.find((n) => n.id === edge.source);
                       const dst = mapData.nodes.find((n) => n.id === edge.target);
                       if (!src || !dst) return null;
@@ -348,6 +370,9 @@ export default function PlaygroundConceptView({
                       const y2 = dst.y + 42;
                       const mx = (x1 + x2) / 2;
                       const my = (y1 + y2) / 2;
+                      const pol = edge.polarity || 'neutral';
+                      const stroke = pol === 'yes' ? 'var(--ok)' : pol === 'no' ? 'var(--warn)' : 'var(--line)';
+                      const marker = pol === 'yes' ? 'url(#pw-arrow-yes)' : pol === 'no' ? 'url(#pw-arrow-no)' : 'url(#pw-arrow)';
                       return (
                         <g key={edge.id}>
                           <line
@@ -355,11 +380,12 @@ export default function PlaygroundConceptView({
                             y1={y1}
                             x2={x2}
                             y2={y2}
-                            stroke="var(--line)"
+                            stroke={stroke}
                             strokeWidth="2"
-                            markerEnd="url(#pw-arrow)"
+                            strokeDasharray={pol === 'no' ? '5 4' : undefined}
+                            markerEnd={marker}
                           />
-                          <text x={mx} y={my - 4} textAnchor="middle" fill="var(--mute)" fontSize="11">
+                          <text x={mx} y={my - 5} textAnchor="middle" fill={pol === 'neutral' ? 'var(--mute)' : stroke} fontSize="11" fontWeight="600">
                             {edge.label}
                           </text>
                         </g>
@@ -471,11 +497,25 @@ export default function PlaygroundConceptView({
                   <div className="card-subtle" style={{ marginBottom: 12 }}>
                     <div className="subtle" style={{ fontWeight: 600, marginBottom: 6 }}>Connect to another node</div>
                     <div className="row" style={{ marginBottom: 6 }}>
+                      <select
+                        value={connectPolarity}
+                        onChange={(e) => {
+                          const p = e.target.value as 'yes' | 'no' | 'neutral';
+                          setConnectPolarity(p);
+                          setConnectLabel(p === 'yes' ? 'Yes · supports' : p === 'no' ? 'No · contradicts' : 'relates to');
+                        }}
+                        aria-label="Connection type"
+                        style={{ minHeight: 36 }}
+                      >
+                        <option value="yes">Yes · supports</option>
+                        <option value="no">No · gap / contradicts</option>
+                        <option value="neutral">Neutral link</option>
+                      </select>
                       <input
                         type="text"
                         value={connectLabel}
                         onChange={(e) => setConnectLabel(e.target.value)}
-                        placeholder="Relation (e.g. causes)"
+                        placeholder="Relation label"
                         style={{ minHeight: 36 }}
                       />
                     </div>

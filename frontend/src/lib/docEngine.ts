@@ -101,6 +101,7 @@ export function getSectionsForProject(
   docType: string,
   method: string,
   themes: ThemeDef[],
+  customSections: ThemeDef[] = [],
 ): SectionDef[] {
   const resultsTitle = method === 'qualitative' ? 'Findings' : 'Results';
   const resultsHint =
@@ -132,19 +133,29 @@ export function getSectionsForProject(
         { key: 's', title: 'Family and teacher support' },
       ];
 
+  const appendCustom = (base: SectionDef[]): SectionDef[] => {
+    if (!customSections || customSections.length === 0) return base;
+    const extra: SectionDef[] = customSections.map((cs) => ({
+      key: cs.key,
+      title: cs.title,
+      hint: 'Custom researcher section.',
+    }));
+    return [...base, ...extra];
+  };
+
   if (docType === 'proposal') {
-    return [
+    return appendCustom([
       { key: 'title_rationale', title: 'Title & background', hint: 'Context, significance, and why this study matters right now.' },
       { key: 'problem_statement', title: 'Problem statement & gap', hint: 'Specific unresolved gap supported by evidence.' },
       { key: 'objectives', title: 'Research questions & objectives', hint: 'Primary aim, specific objectives, or testable hypotheses.' },
       { key: 'lit', title: 'Preliminary literature review', hint: 'Key papers, debates, and themes framing your proposal.', themes: activeThemes },
       { key: 'methods', title: 'Proposed methodology & ethics', hint: methodsHint },
       { key: 'timeline', title: 'Work plan & resources', hint: 'Phased schedule, data tools, and ethical/budget readiness.' },
-    ];
+    ]);
   }
 
   if (docType === 'research_paper') {
-    return [
+    return appendCustom([
       { key: 'abstract', title: 'Abstract', hint: 'Write near the end (appears first on export).' },
       { key: 'intro', title: 'Introduction', hint: introHint },
       { key: 'lit', title: 'Literature review', hint: 'Papers, quotes and themes. Charts and tables belong in Findings/Results.', themes: activeThemes },
@@ -152,11 +163,11 @@ export function getSectionsForProject(
       { key: 'findings', title: resultsTitle, hint: resultsHint },
       { key: 'discussion', title: 'Discussion', hint: 'Interpret findings against reviewed papers, limitations, and implications.' },
       { key: 'conclusion', title: 'Conclusion', hint: 'What the reader should take away.' },
-    ];
+    ]);
   }
 
   if (docType === 'manuscript') {
-    return [
+    return appendCustom([
       { key: 'abstract', title: 'Abstract', hint: 'Structured or unstructured journal abstract (appears first on export).' },
       { key: 'intro', title: 'Introduction', hint: introHint },
       { key: 'methods', title: 'Methods', hint: methodsHint },
@@ -165,11 +176,11 @@ export function getSectionsForProject(
       { key: 'conclusion', title: 'Conclusion', hint: 'Core contribution and practical takeaway.' },
       { key: 'declarations', title: 'Declarations', hint: 'Funding, ethics approval, competing interests, and data availability.' },
       { key: 'cover_letter', title: 'Cover letter', hint: 'Why this manuscript fits the journal scope and readership.' },
-    ];
+    ]);
   }
 
   // thesis
-  return [
+  return appendCustom([
     { key: 'abstract', title: 'Abstract', hint: 'Write last; exported in the front matter.' },
     { key: 'acknowledgments', title: 'Acknowledgments', hint: 'Thank supervisors, participants, and funding bodies.' },
     { key: 'intro', title: 'Introduction', hint: introHint },
@@ -180,7 +191,7 @@ export function getSectionsForProject(
     { key: 'discussion', title: 'Discussion', hint: 'Your themes or results linked back to literature and theory.' },
     { key: 'conclusion', title: 'Conclusion and recommendations', hint: 'Final synthesis, practical recommendations, and future work.' },
     { key: 'appendices', title: 'Appendices', hint: 'Interview guides, instruments, or supplementary tables.' },
-  ];
+  ]);
 }
 
 export function applyThemeMode(themeMode: string) {

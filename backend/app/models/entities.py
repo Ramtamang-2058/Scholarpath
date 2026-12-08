@@ -36,6 +36,7 @@ class Project(Base):
     template_json: Mapped[str] = mapped_column(Text, default="{}")
     plan_json: Mapped[str] = mapped_column(Text, default="[]")
     themes_json: Mapped[str] = mapped_column(Text, default="[]")
+    custom_sections_json: Mapped[str] = mapped_column(Text, default="[]")
     concept_map_json: Mapped[str] = mapped_column(Text, default='{"nodes":[],"edges":[]}')
     playground_text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)

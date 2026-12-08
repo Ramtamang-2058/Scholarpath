@@ -68,7 +68,40 @@ def test_data_analysis_image_scan_context_bus_and_multi_agent_pipeline():
     assert len(bus["packets"]) == 4
     assert bus["selective_tokens_estimate"] > 0
 
-    # 4. 5-Agent Coordination Run
+    # 4. Excel/SPSS Formula Evaluator & PNG Chart Generator
+    csv_id = csv_res.json()["file"]["id"]
+    f_res = client.post(
+        f"/api/projects/{pid}/data/formula",
+        headers=headers,
+        json={"file_id": csv_id, "expression": "mean(Score) / mean(Hours)"},
+    )
+    assert f_res.status_code == 200, f_res.text
+    assert f_res.json()["result"] > 10
+
+    chart_res = client.post(
+        f"/api/projects/{pid}/data/generate-chart",
+        headers=headers,
+        json={"title": "Mean Score by School", "labels": ["SchoolA", "SchoolB"], "values": [80.0, 67.5]},
+    )
+    assert chart_res.status_code == 200, chart_res.text
+    fig_id = chart_res.json()["id"]
+    img_get = client.get(f"/api/projects/{pid}/figures/{fig_id}/image", headers=headers)
+    assert img_get.status_code == 200
+    assert img_get.headers["content-type"] == "image/png"
+
+    # 5. Custom section + Yes/No Mindmap
+    patch_sec = client.patch(
+        f"/api/projects/{pid}",
+        headers=headers,
+        json={"custom_sections_json": [{"key": "sec_ethics", "title": "Ethical Reflections"}]},
+    )
+    assert patch_sec.status_code == 200
+    assert patch_sec.json()["custom_sections_json"][0]["title"] == "Ethical Reflections"
+
+    cmap = client.post(f"/api/projects/{pid}/concept-map/generate", headers=headers).json()
+    assert any(e.get("polarity") in {"yes", "no"} for e in cmap["edges"])
+
+    # 6. 5-Agent Coordination Run
     client.put(
         f"/api/projects/{pid}/sections/intro",
         headers=headers,

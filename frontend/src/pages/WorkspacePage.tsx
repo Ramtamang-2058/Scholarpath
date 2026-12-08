@@ -10,6 +10,7 @@ import ReferencesView from '../components/ReferencesView';
 import ReviewExportView, { type ReviewTab } from '../components/ReviewExportView';
 import SourceDrawer, { type DrawerData } from '../components/SourceDrawer';
 import SourcesHubView, { type SourcesTab } from '../components/SourcesHubView';
+import StageHomeView from '../components/StageHomeView';
 import WriteView from '../components/WriteView';
 import { applyThemeAndTemplate, getSectionsForProject, wordCount } from '../lib/docEngine';
 import type { Project, ProjectDetail, User } from '../lib/types';
@@ -62,7 +63,7 @@ function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' |
 }
 
 type ResolvedNav = {
-  view: 'plan' | 'playground' | 'sources' | 'data' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
+  view: 'home' | 'plan' | 'playground' | 'sources' | 'data' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
   secKey?: string;
   subKey?: string;
   playgroundTab?: PlaygroundTab;
@@ -82,6 +83,7 @@ function resolveNavTarget(rawView: string | null, rawSec?: string | null, rawTab
     return { secKey: s };
   };
 
+  if (v === 'home') return { view: 'home' };
   if (v === 'plan') return { view: 'plan' };
   if (v === 'playground' || v === 'concept') {
     const t: PlaygroundTab = rawTab === 'scratchpad' ? 'scratchpad' : 'map';
@@ -110,7 +112,7 @@ function resolveNavTarget(rawView: string | null, rawSec?: string | null, rawTab
   if (v === 'write') {
     return { view: 'write', ...splitSec(rawSec) };
   }
-  return { view: 'write', ...splitSec(rawSec || 'intro') };
+  return { view: 'home' };
 }
 
 function parseInitialNav(): ResolvedNav {
@@ -157,7 +159,7 @@ export default function WorkspacePage({
   const [autoSave, setAutoSave] = useState<boolean>(() => localStorage.getItem('pw_autosave') !== '0');
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => {
     const saved = localStorage.getItem('pw_sidebar');
-    return saved === 'icons' || saved === 'hidden' ? saved : 'open';
+    return saved === 'hidden' ? 'hidden' : 'open';
   });
   const [err, setErr] = useState('');
 
@@ -257,7 +259,12 @@ export default function WorkspacePage({
 
   const sections = useMemo(() => {
     if (!detail) return [];
-    return getSectionsForProject(detail.project.doc_type, detail.project.method, detail.project.themes_json);
+    return getSectionsForProject(
+      detail.project.doc_type,
+      detail.project.method,
+      detail.project.themes_json,
+      detail.project.custom_sections_json || [],
+    );
   }, [detail]);
 
   const activeSection = useMemo(() => {
@@ -503,36 +510,25 @@ export default function WorkspacePage({
   }
 
   const activeFileCount = detail.files.filter((f) => f.status !== 'trash').length;
-  const isIcons = sidebarMode === 'icons';
   const isHidden = sidebarMode === 'hidden';
+  const isProposal = detail.project.doc_type === 'proposal';
 
   return (
-    <div className={`app${isIcons ? ' rail' : isHidden ? ' no-side' : ''}`}>
+    <div className={`app${isHidden ? ' no-side' : ''}`}>
       {!isHidden && (
-        <nav className={`side${isIcons ? ' rail' : ''}`} aria-label="Workspace navigation">
+        <nav className="side" aria-label="Workspace navigation">
           <div className="side-top">
             <div className="side-head">
               <BrandLogo size="sm" label="Paperwise" />
-              <div className="side-controls">
-                <button
-                  type="button"
-                  className="side-ctrl-btn"
-                  title={isIcons ? 'Pin sidebar open' : 'Collapse to hoverable icons'}
-                  aria-label={isIcons ? 'Pin sidebar open' : 'Collapse to hoverable icons'}
-                  onClick={() => changeSidebarMode(isIcons ? 'open' : 'icons')}
-                >
-                  <SideIcon name={isIcons ? 'open' : 'icons'} />
-                </button>
-                <button
-                  type="button"
-                  className="side-ctrl-btn"
-                  title="Hide sidebar for full writing space"
-                  aria-label="Hide sidebar"
-                  onClick={() => changeSidebarMode('hidden')}
-                >
-                  <SideIcon name="hide" />
-                </button>
-              </div>
+              <button
+                type="button"
+                className="side-ctrl-btn"
+                title="Hide sidebar"
+                aria-label="Hide sidebar"
+                onClick={() => changeSidebarMode('hidden')}
+              >
+                <SideIcon name="menu" />
+              </button>
             </div>
             <div className="side-proj-title">{detail.project.title || 'Untitled project'}</div>
             <div className="sub">
@@ -545,14 +541,14 @@ export default function WorkspacePage({
           </div>
 
           <div className="side-items">
-            <div className="lbl">Workflow</div>
-            <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} title="Plan" onClick={() => navigateTo('plan')}>
+            <div className="lbl">Studio</div>
+            <button type="button" className={`nb${view === 'home' ? ' on' : ''}`} title="Study Home" onClick={() => navigateTo('home')}>
               <SideIcon name="plan" />
-              <span className="nb-label">Plan</span>
+              <span className="nb-label">Study Home</span>
             </button>
-            <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} title="Playground & Concept Map" onClick={() => navigateTo('playground')}>
+            <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} title="Discussion & Mindmap" onClick={() => navigateTo('playground')}>
               <SideIcon name="playground" />
-              <span className="nb-label">Playground</span>
+              <span className="nb-label">Mindmap &amp; Discuss</span>
               {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
                 <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
               )}
@@ -562,13 +558,15 @@ export default function WorkspacePage({
               <span className="nb-label">Sources</span>
               {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
             </button>
-            <button type="button" className={`nb${view === 'data' ? ' on' : ''}`} title="Data & Analysis" onClick={() => navigateTo('data')}>
-              <SideIcon name="data" />
-              <span className="nb-label">Data &amp; Analysis</span>
-            </button>
+            {!isProposal && (
+              <button type="button" className={`nb${view === 'data' ? ' on' : ''}`} title="Data & Analysis Lab" onClick={() => navigateTo('data')}>
+                <SideIcon name="data" />
+                <span className="nb-label">Data &amp; Analysis</span>
+              </button>
+            )}
 
-            <div className="lbl">Sections</div>
-            {sections.map((s, idx) => {
+            <div className="lbl">{isProposal ? 'Proposal sections' : 'Sections'}</div>
+            {sections.map((s) => {
               const wc = sectionWordTotal(s.key);
               const on = view === 'write' && activeSection?.key === s.key;
               return (
@@ -580,35 +578,40 @@ export default function WorkspacePage({
                   onClick={() => navigateTo('write', s.key)}
                 >
                   <span className={`d${wc > 0 ? ' f' : on ? ' cur' : ''}`} />
-                  <span className="side-sec-num">{idx + 1}</span>
                   <span className="nb-label">{s.title}</span>
                   {wc > 0 && <span className="nb-meta">{wc}</span>}
                 </button>
               );
             })}
 
-            <div className="lbl">Assets</div>
-            <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} title={`Tables & Figures (${detail.figures.length})`} onClick={() => navigateTo('figures')}>
-              <SideIcon name="figures" />
-              <span className="nb-label">Tables &amp; Figures</span>
-              {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
-            </button>
-            <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} title={`References (${detail.references.length})`} onClick={() => navigateTo('refs')}>
-              <SideIcon name="refs" />
-              <span className="nb-label">References</span>
-              {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
-            </button>
-
-            <div className="lbl">Finish</div>
-            <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} title="Review & Export" onClick={() => navigateTo('review')}>
-              <SideIcon name="review" />
-              <span className="nb-label">Review &amp; Export</span>
-            </button>
+            {!isProposal && (
+              <>
+                <div className="lbl">Assets &amp; Finish</div>
+                <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} title={`Tables & Figures (${detail.figures.length})`} onClick={() => navigateTo('figures')}>
+                  <SideIcon name="figures" />
+                  <span className="nb-label">Tables &amp; Figures</span>
+                  {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
+                </button>
+                <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} title={`References (${detail.references.length})`} onClick={() => navigateTo('refs')}>
+                  <SideIcon name="refs" />
+                  <span className="nb-label">References</span>
+                  {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
+                </button>
+                <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} title="Review & Export" onClick={() => navigateTo('review')}>
+                  <SideIcon name="review" />
+                  <span className="nb-label">Review &amp; Export</span>
+                </button>
+              </>
+            )}
 
             <div className="grow" />
-            <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} title="Format & Settings" onClick={() => navigateTo('settings')}>
+            <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} title="10-Step Plan" onClick={() => navigateTo('plan')}>
+              <SideIcon name="plan" />
+              <span className="nb-label">Roadmap</span>
+            </button>
+            <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} title="University Template & Settings" onClick={() => navigateTo('settings')}>
               <SideIcon name="settings" />
-              <span className="nb-label">Format &amp; Settings</span>
+              <span className="nb-label">Template &amp; Settings</span>
             </button>
             <button type="button" className="nb" title="Sign out" onClick={handleLogoutClick}>
               <SideIcon name="logout" />
@@ -624,14 +627,27 @@ export default function WorkspacePage({
           <div className="side-restore-bar">
             <BrandMark size={22} />
             <button type="button" className="g sm" onClick={() => changeSidebarMode('open')}>
-              <SideIcon name="menu" /> Show sidebar
+              <SideIcon name="menu" /> Sidebar
             </button>
-            <button type="button" className="g sm" onClick={() => changeSidebarMode('icons')}>
-              <SideIcon name="icons" /> Small icons
+            <button type="button" className="g sm" onClick={() => navigateTo('home')}>
+              Study Home
             </button>
           </div>
         )}
         {err && <div className="err">{err}</div>}
+
+        {view === 'home' && (
+          <StageHomeView
+            detail={detail}
+            sections={sections}
+            textMap={textMap}
+            onReload={load}
+            onNavigate={(v, s) => {
+              void navigateTo(v, s);
+            }}
+            toast={toast}
+          />
+        )}
 
         {view === 'plan' && (
           <OverviewPlanView
@@ -701,6 +717,12 @@ export default function WorkspacePage({
             onSaveVersion={saveManualVersion}
             onReload={load}
             onOpenLine={openSourceLine}
+            onCloseSection={() => {
+              void navigateTo('home');
+            }}
+            onOpenMindmap={() => {
+              void navigateTo('playground');
+            }}
             toast={toast}
           />
         )}

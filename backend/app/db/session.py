@@ -31,6 +31,7 @@ def ensure_schema():
             ("stage", "VARCHAR(32) DEFAULT 'drafting'"),
             ("plan_json", "TEXT DEFAULT '[]'"),
             ("themes_json", "TEXT DEFAULT '[]'"),
+            ("custom_sections_json", "TEXT DEFAULT '[]'"),
             ("concept_map_json", "TEXT DEFAULT '{\"nodes\":[],\"edges\":[]}'"),
             ("playground_text", "TEXT DEFAULT ''"),
         ],

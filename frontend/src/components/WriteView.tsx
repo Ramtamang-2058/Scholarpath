@@ -29,6 +29,8 @@ export default function WriteView({
   onSaveVersion,
   onReload,
   onOpenLine,
+  onCloseSection,
+  onOpenMindmap,
   toast,
 }: {
   detail: ProjectDetail;
@@ -42,6 +44,8 @@ export default function WriteView({
   onSaveVersion: () => Promise<void>;
   onReload: () => Promise<void>;
   onOpenLine: (fileId: number, line: number | null, pointText: string) => void;
+  onCloseSection: () => void;
+  onOpenMindmap: () => void;
   toast: (msg: string) => void;
 }) {
   const { project, figures, references } = detail;
@@ -567,8 +571,17 @@ export default function WriteView({
           <button type="button" className="g sm" onClick={onSaveVersion}>
             Save version
           </button>
+          <button type="button" className="g sm" onClick={onCloseSection}>
+            Close section → Home
+          </button>
         </div>
       </div>
+
+      {activeSection.key === 'intro' && state.brief_finalized && state.brief_text.includes('Proposal carry-over') && (
+        <div className="note-bar" style={{ marginBottom: 14 }}>
+          <strong>Brought from your Proposal:</strong> Your proposal background, problem gap, and objectives are loaded in the AI brief so you can expand your Introduction smoothly.
+        </div>
+      )}
 
       {hasThemes && (
         <div style={{ marginBottom: 14 }}>
@@ -631,20 +644,25 @@ export default function WriteView({
                   ))
                 )}
               </div>
-              <label className="b sm" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', flex: 'none' }}>
-                {litUploading ? 'Indexing…' : '+ Upload paper / scan'}
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
-                  style={{ display: 'none' }}
-                  disabled={litUploading}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleLitUpload(f);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              <div className="row" style={{ flex: 'none' }}>
+                <button type="button" className="g sm" onClick={onOpenMindmap}>
+                  View Yes/No Mindmap
+                </button>
+                <label className="b sm" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', flex: 'none' }}>
+                  {litUploading ? 'Indexing…' : '+ Upload paper / scan'}
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
+                    style={{ display: 'none' }}
+                    disabled={litUploading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleLitUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
             </div>
           )}
         </div>

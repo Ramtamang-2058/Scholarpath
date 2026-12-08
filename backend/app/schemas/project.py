@@ -41,6 +41,7 @@ class ProjectUpdate(BaseModel):
     template_json: dict | None = None
     plan_json: list[dict] | None = None
     themes_json: list[dict] | None = None
+    custom_sections_json: list[dict] | None = None
     concept_map_json: dict | None = None
     playground_text: str | None = None
 
@@ -55,6 +56,7 @@ class ProjectOut(BaseModel):
     template_json: dict
     plan_json: list[dict]
     themes_json: list[dict]
+    custom_sections_json: list[dict]
     concept_map_json: dict
     playground_text: str
     created_at: datetime

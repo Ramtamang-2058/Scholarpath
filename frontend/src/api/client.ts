@@ -189,6 +189,16 @@ export const api = {
       body: fd,
     });
   },
+  runDataFormula: (id: number, file_id: number, expression: string) =>
+    req<{ expression: string; result: number }>(`/projects/${id}/data/formula`, {
+      method: 'POST',
+      body: JSON.stringify({ file_id, expression }),
+    }),
+  generateChartFigure: (id: number, body: { title: string; labels: string[]; values: number[]; section_key?: string }) =>
+    req<Figure>(`/projects/${id}/data/generate-chart`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   contextBus: (id: number) => req<ContextBusResponse>(`/projects/${id}/context-bus`),
   runAgents: (id: number, target_section = 'intro') =>
     req<AgentRunResponse>(`/projects/${id}/agents/run`, {

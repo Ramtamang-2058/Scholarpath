@@ -61,6 +61,7 @@ export type ConceptEdge = {
   source: string;
   target: string;
   label: string;
+  polarity?: 'yes' | 'no' | 'neutral';
 };
 
 export type ConceptMapData = {
@@ -96,6 +97,7 @@ export type Project = {
   template_json: TemplateConfig;
   plan_json: PlanStep[];
   themes_json: ThemeDef[];
+  custom_sections_json?: ThemeDef[];
   concept_map_json: ConceptMapData;
   playground_text: string;
   created_at: string;
@@ -239,9 +241,14 @@ export type DataAnalysisResult = {
   kind: 'tabular' | 'qualitative' | 'image_scan';
   filename: string;
   row_count?: number;
+  empty_rows_removed?: number;
+  missing_cells?: number;
   line_count?: number;
   columns?: Array<Record<string, unknown>>;
+  correlations?: Array<{ x: string; y: string; r: number; n: number }>;
+  chart_candidates?: Array<{ title: string; labels: string[]; values: number[] }>;
   top_themes?: Array<{ term: string; count: number }>;
+  knowledge_links?: Array<{ source: string; target: string; weight: number }>;
   illustrative_lines?: string[];
   summary_table: { cols: string[]; rows: string[][] };
   compact_summary: string;

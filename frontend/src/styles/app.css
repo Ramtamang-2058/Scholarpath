@@ -843,3 +843,24 @@ math[display="block"] { margin: 0.3em 0; }
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+
+/* Study Home Room Cards */
+.room-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+.room-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+.room-card h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.room-card p.tag {
+  margin: 0 0 6px;
+  flex: 1;
+}

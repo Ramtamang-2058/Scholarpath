@@ -57,6 +57,8 @@ from app.services.ai import (
 from app.services.data_analysis import (
     analyze_qualitative_lines,
     analyze_tabular_bytes,
+    evaluate_dataset_formula,
+    generate_bar_chart_png,
     scan_image_document,
 )
 from app.services.exporter import (
@@ -174,6 +176,7 @@ def _project_out(project: Project, *, include_internal_tpl: bool = False) -> dic
         tpl.pop("custom_docx_path", None)
     plan = _loads(project.plan_json, [])
     themes = _loads(project.themes_json, DEFAULT_THEMES)
+    custom_secs = _loads(project.custom_sections_json, [])
     cmap = _loads(project.concept_map_json, {"nodes": [], "edges": []})
     if not isinstance(cmap, dict):
         cmap = {"nodes": [], "edges": []}
@@ -189,6 +192,7 @@ def _project_out(project: Project, *, include_internal_tpl: bool = False) -> dic
         "template_json": tpl,
         "plan_json": plan,
         "themes_json": themes if themes else DEFAULT_THEMES,
+        "custom_sections_json": custom_secs if isinstance(custom_secs, list) else [],
         "concept_map_json": cmap,
         "playground_text": project.playground_text or "",
         "created_at": project.created_at,
@@ -462,6 +466,8 @@ def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depend
         project.plan_json = json.dumps(payload.plan_json)
     if payload.themes_json is not None:
         project.themes_json = json.dumps(payload.themes_json)
+    if payload.custom_sections_json is not None:
+        project.custom_sections_json = json.dumps(payload.custom_sections_json)
     if payload.concept_map_json is not None:
         project.concept_map_json = json.dumps(payload.concept_map_json)
     if payload.playground_text is not None:
@@ -1312,6 +1318,17 @@ def promote_proposal(
         intro_sec.word_count = len(intro_sec.text_plain.split())
         intro_sec.content_json = json.dumps({"type": "doc", "text": intro_sec.text_plain})
 
+        # Also seed the Introduction AI brief from Proposal so AI guidance stays grounded in Proposal
+        intro_brief_lines = [
+            f"• Proposal carry-over ({k}): {by_key[k].text_plain.strip()[:220]}"
+            for k in ("title_rationale", "problem_statement", "objectives")
+            if k in by_key and by_key[k].text_plain.strip()
+        ]
+        if intro_brief_lines:
+            st = _get_or_create_state(project.id, "intro", db)
+            st.brief_text = "\n".join(intro_brief_lines)
+            st.brief_finalized = True
+
     file_count = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.status == "active").count()
     project.doc_type = target
     project.stage = "drafting"
@@ -1494,6 +1511,80 @@ async def analyze_data_upload(
     db.commit()
     db.refresh(row)
     return {"file": _file_out(row), "analysis": result}
+
+
+@router.post("/{project_id}/data/formula")
+def run_data_formula(
+    project_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Evaluate a safe SPSS/Excel-style formula on an uploaded tabular file."""
+    _owned_project(project_id, db, user)
+    file_id = payload.get("file_id")
+    expression = str(payload.get("expression") or "").strip()
+    if not file_id or not expression:
+        raise HTTPException(status_code=400, detail="file_id and expression are required")
+    row = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.id == file_id).first()
+    if not row or not row.storage_path or not Path(row.storage_path).is_file():
+        raise HTTPException(status_code=404, detail="Dataset file not found on disk")
+    content = Path(row.storage_path).read_bytes()
+    try:
+        return evaluate_dataset_formula(row.filename, content, expression)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{project_id}/data/generate-chart")
+def generate_chart_figure(
+    project_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Generate a publication-style PNG chart from data and save it as a numbered Figure in Findings."""
+    _owned_project(project_id, db, user)
+    title = str(payload.get("title") or "Empirical comparison chart").strip()
+    labels = [str(x) for x in (payload.get("labels") or [])]
+    raw_vals = payload.get("values") or []
+    try:
+        values = [float(v) for v in raw_vals]
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Chart values must be numeric") from exc
+    if not labels or not values or len(labels) != len(values):
+        raise HTTPException(status_code=400, detail="labels and values must be non-empty and equal length")
+
+    png_bytes = generate_bar_chart_png(title, labels, values)
+    max_order = max((fg.order for fg in db.query(Figure).filter(Figure.project_id == project_id).all()), default=0)
+    fig = Figure(
+        project_id=project_id,
+        ref_key="",
+        kind="figure",
+        section_key=str(payload.get("section_key") or "findings"),
+        caption=title,
+        data_json="{}",
+        order=max_order + 1,
+    )
+    db.add(fig)
+    db.commit()
+    db.refresh(fig)
+    fig.ref_key = f"f{fig.id}"
+
+    fig_dir = Path(settings.upload_dir).resolve() / str(project_id) / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    dest = fig_dir / f"{fig.id}_{int(time.time() * 1000)}_chart.png"
+    dest.write_bytes(png_bytes)
+
+    fig.data_json = json.dumps({
+        "image_path": str(dest),
+        "image_filename": "generated_chart.png",
+        "image_mime": "image/png",
+        "image_updated_at": int(time.time() * 1000),
+    })
+    db.commit()
+    db.refresh(fig)
+    return _figure_out(fig)
 
 
 @router.get("/{project_id}/context-bus")
