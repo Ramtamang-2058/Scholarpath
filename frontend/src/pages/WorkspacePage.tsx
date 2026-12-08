@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
-import BrandLogo, { BrandMark } from '../components/BrandLogo';
+import BrandLogo from '../components/BrandLogo';
 import DataAnalysisView from '../components/DataAnalysisView';
 import FiguresView from '../components/FiguresView';
 import FormatSettingsView, { type SettingsTab } from '../components/FormatSettingsView';
@@ -15,9 +15,7 @@ import WriteView from '../components/WriteView';
 import { applyThemeAndTemplate, getSectionsForProject, wordCount } from '../lib/docEngine';
 import type { Project, ProjectDetail, User } from '../lib/types';
 
-type SidebarMode = 'open' | 'icons' | 'hidden';
-
-function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' | 'data' | 'figures' | 'refs' | 'review' | 'settings' | 'logout' | 'menu' | 'icons' | 'hide' | 'open' }) {
+function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' | 'data' | 'figures' | 'refs' | 'review' | 'settings' | 'logout' | 'menu' | 'hide' }) {
   const common = {
     width: 16,
     height: 16,
@@ -51,10 +49,6 @@ function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' |
       return <svg {...common}><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>;
     case 'logout':
       return <svg {...common}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>;
-    case 'icons':
-      return <svg {...common}><polyline points="11 17 6 12 11 7" /><polyline points="18 17 13 12 18 7" /></svg>;
-    case 'open':
-      return <svg {...common}><polyline points="13 17 18 12 13 7" /><polyline points="6 17 11 12 6 7" /></svg>;
     case 'hide':
       return <svg {...common}><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>;
     default:
@@ -157,16 +151,17 @@ export default function WorkspacePage({
   const [toastMsg, setToastMsg] = useState('');
   const [themeMode, setThemeMode] = useState<string>(() => localStorage.getItem('pw_theme') || 'auto');
   const [autoSave, setAutoSave] = useState<boolean>(() => localStorage.getItem('pw_autosave') !== '0');
-  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => {
-    const saved = localStorage.getItem('pw_sidebar');
-    return saved === 'hidden' ? 'hidden' : 'open';
-  });
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [err, setErr] = useState('');
 
-  function changeSidebarMode(next: SidebarMode) {
-    setSidebarMode(next);
-    localStorage.setItem('pw_sidebar', next);
-  }
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
 
   const textMapRef = useRef<Record<string, string>>({});
   const dirtySectionsRef = useRef<Set<string>>(new Set());
@@ -402,6 +397,7 @@ export default function WorkspacePage({
   const navigateTo = useCallback(
     async (rawView: string, rawSec?: string) => {
       await flushPendingSaves();
+      setDrawerOpen(false);
       const target = resolveNavTarget(rawView, rawSec);
       setView(target.view);
       if (target.playgroundTab) setPlaygroundTab(target.playgroundTab);
@@ -510,130 +506,168 @@ export default function WorkspacePage({
   }
 
   const activeFileCount = detail.files.filter((f) => f.status !== 'trash').length;
-  const isHidden = sidebarMode === 'hidden';
   const isProposal = detail.project.doc_type === 'proposal';
 
   return (
-    <div className={`app${isHidden ? ' no-side' : ''}`}>
-      {!isHidden && (
-        <nav className="side" aria-label="Workspace navigation">
-          <div className="side-top">
-            <div className="side-head">
-              <BrandLogo size="sm" label="Paperwise" />
-              <button
-                type="button"
-                className="side-ctrl-btn"
-                title="Hide sidebar"
-                aria-label="Hide sidebar"
-                onClick={() => changeSidebarMode('hidden')}
-              >
-                <SideIcon name="menu" />
-              </button>
-            </div>
-            <div className="side-proj-title">{detail.project.title || 'Untitled project'}</div>
-            <div className="sub">
-              {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
-            </div>
-            <button type="button" className="nb" title="All projects" onClick={handleBackClick}>
-              <SideIcon name="back" />
-              <span className="nb-label">All projects</span>
-            </button>
-          </div>
+    <div className="studio-shell">
+      <header className="studio-bar">
+        <div className="studio-bar-left">
+          <button
+            type="button"
+            className="side-ctrl-btn"
+            title="Workspace menu"
+            aria-label="Open workspace navigation"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen((v) => !v)}
+          >
+            <SideIcon name="menu" />
+          </button>
+          <BrandLogo size="sm" label="Paperwise" />
+          <span className="studio-proj" title={detail.project.title || 'Untitled project'}>
+            {detail.project.title || 'Untitled project'}
+          </span>
+          <span className="badge">{isProposal ? 'Proposal' : detail.project.doc_type.replace('_', ' ')}</span>
+        </div>
 
-          <div className="side-items">
-            <div className="lbl">Studio</div>
-            <button type="button" className={`nb${view === 'home' ? ' on' : ''}`} title="Study Home" onClick={() => navigateTo('home')}>
-              <SideIcon name="plan" />
-              <span className="nb-label">Study Home</span>
-            </button>
-            <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} title="Discussion & Mindmap" onClick={() => navigateTo('playground')}>
-              <SideIcon name="playground" />
-              <span className="nb-label">Mindmap &amp; Discuss</span>
-              {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
-                <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
-              )}
-            </button>
-            <button type="button" className={`nb${view === 'sources' ? ' on' : ''}`} title={`Sources (${activeFileCount})`} onClick={() => navigateTo('sources')}>
-              <SideIcon name="sources" />
-              <span className="nb-label">Sources</span>
-              {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
-            </button>
-            {!isProposal && (
-              <button type="button" className={`nb${view === 'data' ? ' on' : ''}`} title="Data & Analysis Lab" onClick={() => navigateTo('data')}>
-                <SideIcon name="data" />
-                <span className="nb-label">Data &amp; Analysis</span>
+        <div className="studio-bar-right">
+          <button type="button" className={view === 'home' ? 'b sm' : 'g sm'} onClick={() => navigateTo('home')}>
+            Study Home
+          </button>
+          <button type="button" className={view === 'playground' ? 'b sm' : 'g sm'} onClick={() => navigateTo('playground')}>
+            Mindmap
+          </button>
+          <button type="button" className={view === 'sources' ? 'b sm' : 'g sm'} onClick={() => navigateTo('sources')}>
+            Sources{activeFileCount > 0 ? ` (${activeFileCount})` : ''}
+          </button>
+          {!isProposal && (
+            <>
+              <button type="button" className={view === 'data' ? 'b sm' : 'g sm'} onClick={() => navigateTo('data')}>
+                Data Lab
               </button>
-            )}
+              <button type="button" className={view === 'review' ? 'b sm' : 'g sm'} onClick={() => navigateTo('review')}>
+                Export
+              </button>
+            </>
+          )}
+          <button type="button" className="g sm" onClick={handleBackClick}>
+            All projects
+          </button>
+        </div>
+      </header>
 
-            <div className="lbl">{isProposal ? 'Proposal sections' : 'Sections'}</div>
-            {sections.map((s) => {
-              const wc = sectionWordTotal(s.key);
-              const on = view === 'write' && activeSection?.key === s.key;
-              return (
+      {drawerOpen && (
+        <div className="nav-backdrop" onClick={() => setDrawerOpen(false)}>
+          <nav
+            className="nav-drawer"
+            aria-label="Workspace navigation"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="side-top">
+              <div className="side-head">
+                <BrandLogo size="sm" label="Paperwise" />
                 <button
-                  key={s.key}
                   type="button"
-                  className={`nb${on ? ' on' : ''}`}
-                  title={`${s.title}${wc > 0 ? ` (${wc} words)` : ''}`}
-                  onClick={() => navigateTo('write', s.key)}
+                  className="side-ctrl-btn"
+                  title="Close navigation"
+                  aria-label="Close navigation"
+                  onClick={() => setDrawerOpen(false)}
                 >
-                  <span className={`d${wc > 0 ? ' f' : on ? ' cur' : ''}`} />
-                  <span className="nb-label">{s.title}</span>
-                  {wc > 0 && <span className="nb-meta">{wc}</span>}
+                  <SideIcon name="hide" />
                 </button>
-              );
-            })}
+              </div>
+              <div className="side-proj-title">{detail.project.title || 'Untitled project'}</div>
+              <div className="sub">
+                {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
+              </div>
+              <button type="button" className="nb" title="All projects" onClick={handleBackClick}>
+                <SideIcon name="back" />
+                <span className="nb-label">All projects</span>
+              </button>
+            </div>
 
-            {!isProposal && (
-              <>
-                <div className="lbl">Assets &amp; Finish</div>
-                <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} title={`Tables & Figures (${detail.figures.length})`} onClick={() => navigateTo('figures')}>
-                  <SideIcon name="figures" />
-                  <span className="nb-label">Tables &amp; Figures</span>
-                  {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
+            <div className="side-items">
+              <div className="lbl">Studio</div>
+              <button type="button" className={`nb${view === 'home' ? ' on' : ''}`} onClick={() => navigateTo('home')}>
+                <SideIcon name="plan" />
+                <span className="nb-label">Study Home</span>
+              </button>
+              <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} onClick={() => navigateTo('playground')}>
+                <SideIcon name="playground" />
+                <span className="nb-label">Mindmap &amp; Discuss</span>
+                {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
+                  <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
+                )}
+              </button>
+              <button type="button" className={`nb${view === 'sources' ? ' on' : ''}`} onClick={() => navigateTo('sources')}>
+                <SideIcon name="sources" />
+                <span className="nb-label">Sources</span>
+                {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
+              </button>
+              {!isProposal && (
+                <button type="button" className={`nb${view === 'data' ? ' on' : ''}`} onClick={() => navigateTo('data')}>
+                  <SideIcon name="data" />
+                  <span className="nb-label">Data &amp; Analysis</span>
                 </button>
-                <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} title={`References (${detail.references.length})`} onClick={() => navigateTo('refs')}>
-                  <SideIcon name="refs" />
-                  <span className="nb-label">References</span>
-                  {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
-                </button>
-                <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} title="Review & Export" onClick={() => navigateTo('review')}>
-                  <SideIcon name="review" />
-                  <span className="nb-label">Review &amp; Export</span>
-                </button>
-              </>
-            )}
+              )}
 
-            <div className="grow" />
-            <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} title="10-Step Plan" onClick={() => navigateTo('plan')}>
-              <SideIcon name="plan" />
-              <span className="nb-label">Roadmap</span>
-            </button>
-            <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} title="University Template & Settings" onClick={() => navigateTo('settings')}>
-              <SideIcon name="settings" />
-              <span className="nb-label">Template &amp; Settings</span>
-            </button>
-            <button type="button" className="nb" title="Sign out" onClick={handleLogoutClick}>
-              <SideIcon name="logout" />
-              <span className="nb-label">Sign out</span>
-            </button>
-            <div className="subtle side-email" style={{ padding: '4px 10px' }}>{user.email}</div>
-          </div>
-        </nav>
+              <div className="lbl">{isProposal ? 'Proposal sections' : 'Sections'}</div>
+              {sections.map((s) => {
+                const wc = sectionWordTotal(s.key);
+                const on = view === 'write' && activeSection?.key === s.key;
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    className={`nb${on ? ' on' : ''}`}
+                    onClick={() => navigateTo('write', s.key)}
+                  >
+                    <span className={`d${wc > 0 ? ' f' : on ? ' cur' : ''}`} />
+                    <span className="nb-label">{s.title}</span>
+                    {wc > 0 && <span className="nb-meta">{wc}</span>}
+                  </button>
+                );
+              })}
+
+              {!isProposal && (
+                <>
+                  <div className="lbl">Assets &amp; Finish</div>
+                  <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} onClick={() => navigateTo('figures')}>
+                    <SideIcon name="figures" />
+                    <span className="nb-label">Tables &amp; Figures</span>
+                    {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
+                  </button>
+                  <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} onClick={() => navigateTo('refs')}>
+                    <SideIcon name="refs" />
+                    <span className="nb-label">References</span>
+                    {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
+                  </button>
+                  <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} onClick={() => navigateTo('review')}>
+                    <SideIcon name="review" />
+                    <span className="nb-label">Review &amp; Export</span>
+                  </button>
+                </>
+              )}
+
+              <div className="grow" />
+              <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} onClick={() => navigateTo('plan')}>
+                <SideIcon name="plan" />
+                <span className="nb-label">Roadmap</span>
+              </button>
+              <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} onClick={() => navigateTo('settings')}>
+                <SideIcon name="settings" />
+                <span className="nb-label">Template &amp; Settings</span>
+              </button>
+              <button type="button" className="nb" onClick={handleLogoutClick}>
+                <SideIcon name="logout" />
+                <span className="nb-label">Sign out</span>
+              </button>
+              <div className="subtle side-email" style={{ padding: '4px 10px' }}>{user.email}</div>
+            </div>
+          </nav>
+        </div>
       )}
 
-      <main className="main">
-        {isHidden && (
-          <div className="side-restore-bar">
-            <BrandMark size={22} />
-            <button type="button" className="g sm" onClick={() => changeSidebarMode('open')}>
-              <SideIcon name="menu" /> Sidebar
-            </button>
-            <button type="button" className="g sm" onClick={() => navigateTo('home')}>
-              Study Home
-            </button>
-          </div>
-        )}
+      <main className={`main${view === 'playground' ? ' wide' : ''}`}>
         {err && <div className="err">{err}</div>}
 
         {view === 'home' && (

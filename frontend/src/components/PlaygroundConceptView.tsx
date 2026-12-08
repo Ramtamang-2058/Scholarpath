@@ -53,6 +53,7 @@ export default function PlaygroundConceptView({
   const [connectPolarity, setConnectPolarity] = useState<'yes' | 'no' | 'neutral'>('yes');
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [briefTargetSec, setBriefTargetSec] = useState(sections[0]?.key || 'intro');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   // Scratchpad & Humanizer state
   const [scratch, setScratch] = useState(project.playground_text || '');
@@ -226,7 +227,7 @@ export default function PlaygroundConceptView({
         <div>
           <h1>Concept &amp; Playground</h1>
           <p className="hint" style={{ marginBottom: 0 }}>
-            Explore ideas freely before formal drafting: map concepts with source links, then test and humanize your voice in the scratchpad.
+            Map concepts with Yes/No source links or sketch ideas freely before drafting.
           </p>
         </div>
         <div className="seg" role="tablist" aria-label="Playground modes">
@@ -306,13 +307,20 @@ export default function PlaygroundConceptView({
                   ))}
                 </select>
                 <button type="button" className="g sm" onClick={sendMapToSectionBrief}>
-                  Send to section brief
+                  Send to brief
+                </button>
+                <button
+                  type="button"
+                  className={inspectorOpen ? 'b sm' : 'g sm'}
+                  onClick={() => setInspectorOpen((v) => !v)}
+                >
+                  {inspectorOpen ? 'Hide inspector' : selectedNode ? `Inspect: ${selectedNode.label}` : 'Inspector'}
                 </button>
               </div>
             </div>
           </div>
 
-          <div className="cmap-layout">
+          <div className={`cmap-layout${inspectorOpen ? '' : ' solo'}`}>
             <div
               className="cmap-canvas"
               onMouseMove={(e) => {
@@ -428,9 +436,15 @@ export default function PlaygroundConceptView({
               )}
             </div>
 
-            <aside className="card">
-              <h2 style={{ marginBottom: 8 }}>Node inspector</h2>
-              {!selectedNode ? (
+            {inspectorOpen && (
+              <aside className="card">
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <h2 style={{ marginBottom: 0 }}>Node inspector</h2>
+                  <button type="button" className="g sm" onClick={() => setInspectorOpen(false)} aria-label="Close inspector">
+                    ×
+                  </button>
+                </div>
+                {!selectedNode ? (
                 <p className="tag">Select a concept node to edit, connect, or inspect its source line.</p>
               ) : (
                 <div>
@@ -559,7 +573,8 @@ export default function PlaygroundConceptView({
                   </button>
                 </div>
               )}
-            </aside>
+              </aside>
+            )}
           </div>
         </div>
       ) : (

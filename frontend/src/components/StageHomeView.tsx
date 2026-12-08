@@ -98,10 +98,10 @@ export default function StageHomeView({
               <div className="subtle">Room A · Think &amp; Connect</div>
               <h2>Discussion &amp; Mindmap</h2>
               <p className="tag">
-                Talk through your proposal idea, scan initial papers, and see Yes/No mindmap links ({mapNodes} node{mapNodes === 1 ? '' : 's'}).
+                Sketch your topic and inspect Yes/No source links ({mapNodes} node{mapNodes === 1 ? '' : 's'}).
               </p>
               <button type="button" className="b sm" onClick={() => onNavigate('playground')}>
-                Open Mindmap &amp; Playground
+                Open Mindmap
               </button>
             </div>
 
@@ -125,7 +125,7 @@ export default function StageHomeView({
 
           <div className="okbox" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
             <div>
-              <strong>Finished your Proposal?</strong> Unlock your full study workspace (Introduction with Proposal carry-over, Literature Upload, Data &amp; Analysis Lab, Methodology, and Export) while keeping this exact project.
+              <strong>Finished your Proposal?</strong> Unlock the full study workspace while keeping this exact project and carrying your brief into Introduction.
             </div>
             <div className="row">
               <select
@@ -153,7 +153,7 @@ export default function StageHomeView({
             </div>
             <h2>Discussion &amp; Mindmap</h2>
             <p className="tag">
-              Discuss your angle and view a Yes/No Mindmap generated from your scanned papers.
+              Interactive Yes/No concept map linked to your scanned sources.
             </p>
             <button type="button" className="g sm" onClick={() => onNavigate('playground')}>
               Open Mindmap
@@ -167,7 +167,7 @@ export default function StageHomeView({
             </div>
             <h2>Data &amp; Analysis Lab</h2>
             <p className="tag">
-              Clean datasets, run Excel/SPSS formulas &amp; correlations, generate PNG chart figures, and code qualitative themes.
+              Run Excel/SPSS formulas, generate figures, and organize qualitative themes.
             </p>
             <button type="button" className="g sm" onClick={() => onNavigate('data')}>
               Open Data Lab
@@ -199,7 +199,7 @@ export default function StageHomeView({
             <div className="subtle">Finish · Template &amp; Agents</div>
             <h2>University Template &amp; Export</h2>
             <p className="tag">
-              Upload your college/university .docx template, run the 5-agent audit, and export Word or Markdown.
+              Apply your university .docx styles, run Athena verification, and export.
             </p>
             <div className="row">
               <button type="button" className="g sm" onClick={() => onNavigate('settings')}>
