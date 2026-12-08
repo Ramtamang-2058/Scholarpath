@@ -151,6 +151,7 @@ cd frontend && npm run lint && npm run build && npm run build:admin
 
 ## Documentation Index
 
+- [docs/MASTER_CONTROL_ADMIN.md](docs/MASTER_CONTROL_ADMIN.md) — Isolated Admin plane (`:8001` / `:5174`), default dev access, global switches, and action items
 - [docs/DESIGN_GUIDELINES.md](docs/DESIGN_GUIDELINES.md) — Zero-shift layout rules, canvas widths, typography, and surface system
 - [docs/ARCHITECTURE_AND_WORKSPACES.md](docs/ARCHITECTURE_AND_WORKSPACES.md) — Multi-workspace Selective Context Bus & Athena 5-agent design
 - [docs/PROGRESS.md](docs/PROGRESS.md) — Milestone progress summary

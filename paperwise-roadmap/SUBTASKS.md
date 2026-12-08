@@ -50,3 +50,9 @@ Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done
 - [x] Run frontend `npm run lint` and `npm run build` (`tsc -b && vite build`)
 - [x] Start live backend (`uvicorn`) and frontend (`vite`) servers and verify live health + interactive API flow
 - [x] Update `paperwise-roadmap/PROGRESS.md` and `paperwise-roadmap/SUBTASKS.md` to 100% Done
+
+## M6–M9 — Stage Progression, Data Lab, Athena Agents, Zero-Shift UX & Master Control
+- [x] Proposal -> Thesis/Paper/Manuscript promotion + `Yes`/`No` Concept Map + University `.docx` template parser
+- [x] Data & Analysis Lab (SPSS/Excel formulas, Pearson correlations, PNG chart generator) & Athena 5-Agent Selective Context Bus + section-by-section Humanize
+- [x] Nib-folio logo (`favicon.svg`, `BrandLogo.tsx`), zero-shift sticky `54px` Studio Top Bar + `262px` overlay drawer (`docs/DESIGN_GUIDELINES.md`)
+- [x] Isolated Master Control Admin Plane (`app.admin_main:app` on `:8001`, Vite Admin on `:5174`) with `SystemControl`, `ActionItem` tracker, `ActivityLog`, `test_admin_control.py`, and live `README.md` screenshots + `docs/MASTER_CONTROL_ADMIN.md`

@@ -1,32 +1,32 @@
 # Paperwise — Implementation Progress
 
-See [paperwise-roadmap/PROGRESS.md](../paperwise-roadmap/PROGRESS.md) and [paperwise-roadmap/SUBTASKS.md](../paperwise-roadmap/SUBTASKS.md) for the complete live tracker.
+**Last Updated:** 2026-12-08  
+**Current Release:** v2.0 Studio + Athena Multi-Agent + Master Control Admin
+
+See [paperwise-roadmap/PROGRESS.md](../paperwise-roadmap/PROGRESS.md) and [paperwise-roadmap/SUBTASKS.md](../paperwise-roadmap/SUBTASKS.md) for the milestone breakdown.
 
 ## Milestones
 
-### M0 — Foundation / Repo
-- [x] Product blueprint (`PRODUCT.md`)
-- [x] Roadmap folder (`paperwise-roadmap/PLAN.md`, `PROGRESS.md`, `SUBTASKS.md`)
-- [x] Env guidelines (`docs/ENV.md`, `.env.example`)
-- [x] Backend FastAPI + Frontend React TS scaffold
+### M0–M5 — Core Platform, Grounded AI, Editor & Export
+- [x] Product blueprint (`PRODUCT.md`), environment docs (`docs/ENV.md`, `.env.example`), roadmap (`paperwise-roadmap/`)
+- [x] Core DB models (`User`, `Project`, `Section`, `SectionState`, `Version`, `SourceFile`, `Figure`, `Reference`, `ScreeningItem`) + SQLite auto-migration
+- [x] Multi-format line-level parser (`.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.xlsx`, images) + Trash/Restore/Lines endpoints
+- [x] Grounded AI (`Discuss`, `AI points`, `AI draft`, `Ask`, `Keywords`, `Screening`, `Audit`), Print Preview, MathML, Word (`.docx`) & Markdown export
 
-### M1 — Backend Core & Parsing
-- [x] DB models (`User`, `Project`, `Section`, `SectionState`, `Version`, `SourceFile`, `Figure`, `Reference`, `ScreeningItem`) + SQLite auto-migration
-- [x] Real PDF/DOCX/TXT/MD/CSV line-level extraction (`app/services/parser.py`)
-- [x] File upload, Trash/Restore/Delete Forever, and Source Lines endpoint
-- [x] Version snapshots (60 cap pruning oldest auto-save) + safe Restore
-- [x] Grounded AI endpoints (`Discuss`, `AI points`, `AI draft`, `Ask`, `Keywords`, `Title screening`, `Paper analysis`, `Audit`)
-- [x] Template-driven Word (`.docx`) and Markdown (`.md`) export (`app/services/exporter.py`)
+### M6 — Proposal Progression, Mindmap & University Templates
+- [x] Stage-gated Proposal Studio -> full Thesis/Paper/Manuscript promotion (`POST /api/projects/{id}/promote`) carrying Proposal briefs into Introduction
+- [x] Interactive `Yes` / `No` Concept & Mindmap Playground (`POST /api/projects/{id}/concept-map/generate`) + Idea Scratchpad
+- [x] University `.docx` template uploader extracting page size, margins, and fonts (`POST /api/projects/{id}/template/upload`)
 
-### M2 — Frontend Product UI
-- [x] Editorial themes (`Paper`, `Ink`, `Slate`, `Auto`) & master template typography variables
-- [x] Project setup wizard + `Load sample qualitative thesis`
-- [x] Overview & 10-step Research Plan + Find & Screen Papers workspace
-- [x] Split Write workspace (`Discuss` / `AI points` / `AI draft` + editor + Print Preview + MathML)
-- [x] Slide-over Source Line Drawer (`Escape` to close)
-- [x] Files tree + Trash, History word-level LCS diff + Restore, Contents TOC, References + BibTeX, Figures/Tables/Equations, Review & Check, Template live page preview, Settings
+### M7 — Data & Analysis Lab + Athena Multi-Agent System
+- [x] SPSS/Excel formula evaluator (`mean()`, `sd()`, `sum()`, etc.), Pearson correlations, cleaning diagnostics, and downloadable PNG chart generation
+- [x] **Athena** 5-agent Selective Context Bus (`Router`, `Ground`, `Analyst`, `Voice`, `Verifier`) + section-by-section `Athena Humanize` (`POST /api/projects/{id}/agents/humanize-all`)
 
-### M3 — Verification & Live Runtime
-- [x] Automated API workflow tests (`backend/tests/test_api_workflow.py`) + `pytest` passing
-- [x] Frontend `oxlint` and `tsc -b && vite build` passing
-- [x] Live backend (`127.0.0.1:8000`) and frontend (`127.0.0.1:5173`) running and verified
+### M8 — Minimalist Zero-Shift Brand & UX
+- [x] Geometric nib-folio SVG icon (`favicon.svg`, `BrandLogo.tsx`) & design rules (`docs/DESIGN_GUIDELINES.md`)
+- [x] Sticky `54px` Studio Top Bar + `262px` overlay navigation drawer (zero horizontal shift or vertical jump) + collapsible Mindmap inspector
+
+### M9 — Isolated Master Control Admin Plane (`:8001` / `:5174`)
+- [x] Separate Admin FastAPI app (`app.admin_main:app` on `:8001`) + Admin React console (`admin.html` / `vite.admin.config.ts` on `:5174`, served directly at `/admin` on `:8001`)
+- [x] Admin models (`SystemControl`, `ActionItem`, `ActivityLog`, `User.is_active` / `User.is_admin`) with live enforcement across Researcher API `:8000`
+- [x] `README.md` with live high-DPI screenshots + `docs/MASTER_CONTROL_ADMIN.md` + `17 passed` pytest suite + zero-error `oxlint` and production builds
