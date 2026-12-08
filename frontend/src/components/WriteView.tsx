@@ -11,7 +11,7 @@ import {
   type SectionDef,
   wordCount,
 } from '../lib/docEngine';
-import type { AIGuidanceResponse, Figure, ProjectDetail, SectionState } from '../lib/types';
+import type { AIGuidanceResponse, Figure, HumanizeResponse, ProjectDetail, SectionState } from '../lib/types';
 import FigureImage from './FigureImage';
 import TableFigureModal from './TableFigureModal';
 
@@ -49,11 +49,12 @@ export default function WriteView({
   const [preview, setPreview] = useState(false);
   const [previewScope, setPreviewScope] = useState<'section' | 'full'>('section');
   const [readAll, setReadAll] = useState(false);
-  const [aiTab, setAiTab] = useState<'discuss' | 'points' | 'draft'>('discuss');
+  const [aiTab, setAiTab] = useState<'discuss' | 'points' | 'draft' | 'voice'>('discuss');
   const [discussInput, setDiscussInput] = useState('');
   const [askInput, setAskInput] = useState('');
   const [askAnswer, setAskAnswer] = useState('');
   const [aiData, setAiData] = useState<AIGuidanceResponse | null>(null);
+  const [voiceData, setVoiceData] = useState<HumanizeResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [expandedPts, setExpandedPts] = useState<Record<string, boolean>>({});
   const [newTheme, setNewTheme] = useState('');
@@ -108,28 +109,50 @@ export default function WriteView({
   };
 
   const loadGuidance = useCallback(
-    async (mode: 'points' | 'draft') => {
+    async (mode: 'points' | 'draft' | 'voice') => {
       setAiBusy(true);
       try {
-        const res = await api.aiGuidance(project.id, {
-          section_key: activeKey,
-          text: currentText,
-          mode,
-          brief_text: state.brief_text,
-        });
-        setAiData(res);
+        if (mode === 'voice') {
+          const v = await api.humanizeDraft(project.id, {
+            text: latestTextRef.current,
+            section_key: activeKey,
+          });
+          setVoiceData(v);
+        } else {
+          const res = await api.aiGuidance(project.id, {
+            section_key: activeKey,
+            text: latestTextRef.current,
+            mode,
+            brief_text: state.brief_text,
+          });
+          setAiData(res);
+        }
       } catch {
         // Ignore transient errors
       } finally {
         setAiBusy(false);
       }
     },
-    [project.id, activeKey, currentText, state.brief_text],
+    [project.id, activeKey, state.brief_text],
   );
 
   useEffect(() => {
     if (aiTab === 'discuss') return;
     let active = true;
+    if (aiTab === 'voice') {
+      api
+        .humanizeDraft(project.id, {
+          text: latestTextRef.current,
+          section_key: activeKey,
+        })
+        .then((res) => {
+          if (active) setVoiceData(res);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
     api
       .aiGuidance(project.id, {
         section_key: activeKey,
@@ -687,7 +710,7 @@ export default function WriteView({
           {!hideAi && (
             <aside className="ai">
               <div className="seg" role="tablist" aria-label="AI guidance modes" style={{ marginBottom: 12, width: '100%' }}>
-                {(['discuss', 'points', 'draft'] as const).map((m) => (
+                {(['discuss', 'points', 'draft', 'voice'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -697,10 +720,10 @@ export default function WriteView({
                     style={{ flex: 1, justifyContent: 'center' }}
                     onClick={() => {
                       setAiTab(m);
-                      if (m !== 'discuss') loadGuidance(m);
+                      if (m !== 'discuss') void loadGuidance(m);
                     }}
                   >
-                    {m === 'discuss' ? 'Discuss' : m === 'points' ? 'AI points' : 'AI draft'}
+                    {m === 'discuss' ? 'Discuss' : m === 'points' ? 'Points' : m === 'draft' ? 'Draft' : 'Voice'}
                   </button>
                 ))}
               </div>
@@ -851,7 +874,76 @@ export default function WriteView({
                 </div>
               )}
 
-              {aiTab !== 'discuss' && (
+              {aiTab === 'voice' && (
+                <div>
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span className="tag">Humanizer &amp; cadence coach</span>
+                    <button
+                      type="button"
+                      className="g sm"
+                      onClick={() => void loadGuidance('voice')}
+                      disabled={aiBusy}
+                    >
+                      {aiBusy ? 'Checking…' : 'Refresh'}
+                    </button>
+                  </div>
+                  {!voiceData ? (
+                    <div className="tag">Analyzing your section voice…</div>
+                  ) : (
+                    <>
+                      <div className={voiceData.score >= 82 ? 'okbox' : 'warnbox'} style={{ marginBottom: 10 }}>
+                        <strong>Natural voice score: {voiceData.score}/100</strong>
+                        <div className="tag" style={{ marginTop: 3 }}>{voiceData.cadence_note}</div>
+                      </div>
+                      {voiceData.suggestions.length === 0 ? (
+                        <div className="tag">Clear, human academic cadence detected.</div>
+                      ) : (
+                        <>
+                          {voiceData.suggestions.map((sug, i) => (
+                            <div key={i} className="pt">
+                              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                                <span className="badge">{sug.kind}</span>
+                                {currentText.includes(sug.original) && (
+                                  <button
+                                    type="button"
+                                    className="g sm"
+                                    onClick={() => {
+                                      const next = currentText.replace(sug.original, sug.replacement);
+                                      onChangeText(activeKey, activeTitle, next);
+                                      toast('Applied voice edit');
+                                    }}
+                                  >
+                                    Apply
+                                  </button>
+                                )}
+                              </div>
+                              <div style={{ fontSize: 13 }}>
+                                <del>{sug.original}</del> → <ins>{sug.replacement}</ins>
+                              </div>
+                              <div className="subtle" style={{ marginTop: 4 }}>{sug.reason}</div>
+                            </div>
+                          ))}
+                          {voiceData.polished_preview && voiceData.polished_preview !== currentText && (
+                            <button
+                              type="button"
+                              className="b sm"
+                              style={{ marginTop: 8, width: '100%' }}
+                              onClick={() => {
+                                onChangeText(activeKey, activeTitle, voiceData.polished_preview);
+                                toast('Applied phrase cleanups');
+                              }}
+                            >
+                              Apply all phrase cleanups
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {aiTab !== 'discuss' && aiTab !== 'voice' && (
                 <div className="pt" style={{ marginTop: 10 }}>
                   <form className="row" onSubmit={handleAsk}>
                     <input

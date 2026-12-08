@@ -111,6 +111,30 @@ export default function TemplateView({
     draftsFromTpl(project.template_json),
   );
   const [saving, setSaving] = useState(false);
+  const [tplUploading, setTplUploading] = useState(false);
+
+  async function handleUniversityUpload(file: File) {
+    setTplUploading(true);
+    try {
+      const res = await api.uploadUniversityTemplate(project.id, file);
+      setTpl(res.project.template_json);
+      setMarginDrafts(draftsFromTpl(res.project.template_json));
+      applyTemplateStyles(res.project.template_json);
+      await onReload();
+      toast(`Applied university template: ${file.name}`);
+    } catch (err: unknown) {
+      toast(err instanceof Error ? err.message : 'Could not parse university template');
+    } finally {
+      setTplUploading(false);
+    }
+  }
+
+  async function clearCustomTemplate() {
+    const updated = await api.clearUniversityTemplate(project.id);
+    setTpl(updated.template_json);
+    await onReload();
+    toast('Removed custom university template');
+  }
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
@@ -352,7 +376,40 @@ export default function TemplateView({
 
       <div className="tpl">
         <div className="card">
-          <label className="f" style={{ marginTop: 0 }}>Start from</label>
+          <div className="card-subtle" style={{ marginBottom: 16 }}>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+              <strong style={{ fontSize: 13.5 }}>College / University Template</strong>
+              {tpl.custom_template_name && (
+                <button type="button" className="g sm" onClick={clearCustomTemplate}>
+                  Remove
+                </button>
+              )}
+            </div>
+            <p className="subtle" style={{ margin: '0 0 10px' }}>
+              Upload your department&apos;s <code>.docx</code> template or formatting guide (<code>.pdf</code>/<code>.txt</code>). Paperwise extracts margins, font, spacing, and uses uploaded <code>.docx</code> headers/styles on export.
+            </p>
+            <div className="row">
+              <label className="b sm" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
+                {tplUploading ? 'Reading template…' : 'Upload university template'}
+                <input
+                  type="file"
+                  accept=".docx,.pdf,.txt,.md"
+                  style={{ display: 'none' }}
+                  disabled={tplUploading}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleUniversityUpload(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {tpl.custom_template_name && (
+                <span className="badge ok">Active: {tpl.custom_template_name}</span>
+              )}
+            </div>
+          </div>
+
+          <label className="f" style={{ marginTop: 0 }}>Start from preset</label>
           <div className="seg">
             {Object.keys(TEMPLATE_PRESETS).map((n) => (
               <button
@@ -418,6 +475,71 @@ export default function TemplateView({
             value={tpl.version}
             onFocus={() => { editingTextFieldRef.current = true; }}
             onChange={(e) => setTpl({ ...tpl, version: e.target.value })}
+            onBlur={() => {
+              editingTextFieldRef.current = false;
+              commit(tpl);
+            }}
+            style={{ width: '100%' }}
+          />
+
+          <label className="f" htmlFor="tpl-inst">University / Institution (optional)</label>
+          <input
+            id="tpl-inst"
+            type="text"
+            value={tpl.institution || ''}
+            placeholder="e.g. Tribhuvan University"
+            onFocus={() => { editingTextFieldRef.current = true; }}
+            onChange={(e) => setTpl({ ...tpl, institution: e.target.value })}
+            onBlur={() => {
+              editingTextFieldRef.current = false;
+              commit(tpl);
+            }}
+            style={{ width: '100%' }}
+          />
+
+          <div className="row" style={{ marginTop: 12 }}>
+            <div style={{ flex: '1 1 140px' }}>
+              <label className="f" htmlFor="tpl-deg" style={{ marginTop: 0 }}>Degree / Program</label>
+              <input
+                id="tpl-deg"
+                type="text"
+                value={tpl.degree || ''}
+                placeholder="e.g. PhD / MPhil"
+                onFocus={() => { editingTextFieldRef.current = true; }}
+                onChange={(e) => setTpl({ ...tpl, degree: e.target.value })}
+                onBlur={() => {
+                  editingTextFieldRef.current = false;
+                  commit(tpl);
+                }}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div style={{ flex: '1 1 140px' }}>
+              <label className="f" htmlFor="tpl-dept" style={{ marginTop: 0 }}>Department</label>
+              <input
+                id="tpl-dept"
+                type="text"
+                value={tpl.department || ''}
+                placeholder="e.g. Education"
+                onFocus={() => { editingTextFieldRef.current = true; }}
+                onChange={(e) => setTpl({ ...tpl, department: e.target.value })}
+                onBlur={() => {
+                  editingTextFieldRef.current = false;
+                  commit(tpl);
+                }}
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <label className="f" htmlFor="tpl-sup">Supervisor (optional)</label>
+          <input
+            id="tpl-sup"
+            type="text"
+            value={tpl.supervisor || ''}
+            placeholder="Advisor / Supervisor name"
+            onFocus={() => { editingTextFieldRef.current = true; }}
+            onChange={(e) => setTpl({ ...tpl, supervisor: e.target.value })}
             onBlur={() => {
               editingTextFieldRef.current = false;
               commit(tpl);
@@ -564,6 +686,11 @@ export default function TemplateView({
                     {tpl.title || project.title || 'Your title'}
                   </div>
                   {tpl.sub && <div style={{ fontSize: '1.15em', marginTop: '0.3em' }}>{tpl.sub}</div>}
+                  {(tpl.degree || tpl.department || tpl.institution) && (
+                    <div className="paper-mute" style={{ marginTop: '0.45em', fontSize: '0.9em' }}>
+                      {[tpl.degree, tpl.department, tpl.institution].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                   <div style={{ marginTop: '0.8em' }}>{tpl.author || 'Author name'}</div>
                   <div className="paper-mute">
                     Version {tpl.version || '1.0'} · {TODAY_LABEL}

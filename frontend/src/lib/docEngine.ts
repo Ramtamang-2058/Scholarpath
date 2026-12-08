@@ -132,6 +132,17 @@ export function getSectionsForProject(
         { key: 's', title: 'Family and teacher support' },
       ];
 
+  if (docType === 'proposal') {
+    return [
+      { key: 'title_rationale', title: 'Title & background', hint: 'Context, significance, and why this study matters right now.' },
+      { key: 'problem_statement', title: 'Problem statement & gap', hint: 'Specific unresolved gap supported by evidence.' },
+      { key: 'objectives', title: 'Research questions & objectives', hint: 'Primary aim, specific objectives, or testable hypotheses.' },
+      { key: 'lit', title: 'Preliminary literature review', hint: 'Key papers, debates, and themes framing your proposal.', themes: activeThemes },
+      { key: 'methods', title: 'Proposed methodology & ethics', hint: methodsHint },
+      { key: 'timeline', title: 'Work plan & resources', hint: 'Phased schedule, data tools, and ethical/budget readiness.' },
+    ];
+  }
+
   if (docType === 'research_paper') {
     return [
       { key: 'abstract', title: 'Abstract', hint: 'Write near the end (appears first on export).' },

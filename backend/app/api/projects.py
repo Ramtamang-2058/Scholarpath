@@ -29,9 +29,11 @@ from app.schemas.project import (
     FigureIn,
     FigureReorderIn,
     FileAnalysisUpdate,
+    HumanizeIn,
     ProjectCreate,
     ProjectOut,
     ProjectUpdate,
+    PromoteProjectIn,
     ReferenceIn,
     ScreeningBatchIn,
     ScreeningDecisionIn,
@@ -45,8 +47,10 @@ from app.services.ai import (
     build_keyword_sets,
     build_research_plan,
     discuss_reply,
+    generate_concept_map,
     generate_guidance,
     get_discuss_questions,
+    humanize_draft,
     screen_titles,
 )
 from app.services.exporter import (
@@ -56,6 +60,7 @@ from app.services.exporter import (
     export_markdown_doc,
 )
 from app.services.parser import extract_file_lines, infer_section_hint
+from app.services.template_parser import parse_university_template
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -81,6 +86,11 @@ DEFAULT_TEMPLATE = {
     "sub": "",
     "author": "",
     "version": "1.0",
+    "institution": "",
+    "department": "",
+    "degree": "",
+    "supervisor": "",
+    "custom_template_name": "",
 }
 
 
@@ -152,19 +162,29 @@ def _loads(raw: str | None, fallback):
         return fallback
 
 
-def _project_out(project: Project) -> dict:
+def _project_out(project: Project, *, include_internal_tpl: bool = False) -> dict:
     tpl = normalize_template_json(_loads(project.template_json, {}))
+    if not include_internal_tpl:
+        tpl.pop("custom_docx_path", None)
     plan = _loads(project.plan_json, [])
     themes = _loads(project.themes_json, DEFAULT_THEMES)
+    cmap = _loads(project.concept_map_json, {"nodes": [], "edges": []})
+    if not isinstance(cmap, dict):
+        cmap = {"nodes": [], "edges": []}
+    cmap.setdefault("nodes", [])
+    cmap.setdefault("edges", [])
     return {
         "id": project.id,
         "title": project.title,
         "topic": project.topic or "",
         "doc_type": project.doc_type,
         "method": project.method,
+        "stage": project.stage or ("proposal" if project.doc_type == "proposal" else "drafting"),
         "template_json": tpl,
         "plan_json": plan,
         "themes_json": themes if themes else DEFAULT_THEMES,
+        "concept_map_json": cmap,
+        "playground_text": project.playground_text or "",
         "created_at": project.created_at,
         "updated_at": project.updated_at,
     }
@@ -247,15 +267,19 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db), user: 
     tpl = normalize_template_json(raw_tpl)
     themes = payload.themes_json or DEFAULT_THEMES
     plan = build_research_plan(title, payload.topic, payload.doc_type, payload.method, 0)
+    stage = payload.stage or ("proposal" if payload.doc_type == "proposal" else "drafting")
     project = Project(
         owner_id=user.id,
         title=title,
         topic=payload.topic.strip(),
         doc_type=payload.doc_type,
         method=payload.method,
+        stage=stage,
         template_json=json.dumps(tpl),
         plan_json=json.dumps(plan),
         themes_json=json.dumps(themes),
+        concept_map_json=json.dumps({"nodes": [], "edges": []}),
+        playground_text="",
     )
     db.add(project)
     db.commit()
@@ -417,14 +441,25 @@ def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depend
         project.doc_type = payload.doc_type
     if payload.method is not None:
         project.method = payload.method
+    if payload.stage is not None:
+        project.stage = payload.stage
     if payload.template_json is not None:
-        existing_tpl = normalize_template_json(_loads(project.template_json, {}))
-        cur_tpl = normalize_template_json(payload.template_json, prev_tpl=existing_tpl)
+        raw_existing = _loads(project.template_json, {})
+        existing_tpl = normalize_template_json(raw_existing)
+        incoming_tpl = dict(payload.template_json)
+        incoming_tpl.pop("custom_docx_path", None)
+        cur_tpl = normalize_template_json(incoming_tpl, prev_tpl=existing_tpl)
+        if raw_existing.get("custom_docx_path"):
+            cur_tpl["custom_docx_path"] = raw_existing["custom_docx_path"]
         project.template_json = json.dumps(cur_tpl)
     if payload.plan_json is not None:
         project.plan_json = json.dumps(payload.plan_json)
     if payload.themes_json is not None:
         project.themes_json = json.dumps(payload.themes_json)
+    if payload.concept_map_json is not None:
+        project.concept_map_json = json.dumps(payload.concept_map_json)
+    if payload.playground_text is not None:
+        project.playground_text = payload.playground_text
     db.commit()
     db.refresh(project)
     return _project_out(project)
@@ -1184,7 +1219,7 @@ def export_docx(project_id: int, db: Session = Depends(get_db), user: User = Dep
     figures = db.query(Figure).filter(Figure.project_id == project_id).order_by(Figure.order.asc(), Figure.id.asc()).all()
     refs = db.query(Reference).filter(Reference.project_id == project_id).all()
     data = export_docx_bytes(
-        project=_project_out(project),
+        project=_project_out(project, include_internal_tpl=True),
         sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain} for s in sections],
         figures=[_figure_out(f, include_image_path=True) for f in figures],
         references=[_ref_out(r) for r in refs],
@@ -1195,3 +1230,156 @@ def export_docx(project_id: int, db: Session = Depends(get_db), user: User = Dep
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={"Content-Disposition": f'attachment; filename="{safe_name}.docx"'},
     )
+
+
+@router.post("/{project_id}/promote", response_model=ProjectOut)
+def promote_proposal(
+    project_id: int,
+    payload: PromoteProjectIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Promote a research proposal into a thesis, research paper, or manuscript without losing text."""
+    project = _owned_project(project_id, db, user)
+    target = payload.target_doc_type
+    if target not in {"thesis", "research_paper", "manuscript"}:
+        raise HTTPException(status_code=400, detail="Target doc_type must be thesis, research_paper, or manuscript")
+
+    sections = db.query(Section).filter(Section.project_id == project_id).all()
+    by_key = {s.key: s for s in sections}
+    snapshot = {s.key: s.text_plain for s in sections}
+    db.add(Version(project_id=project.id, label="Before promoting proposal", auto=False, snapshot_json=json.dumps({"sections": snapshot})))
+
+    # Merge proposal front sections cleanly into Introduction if intro does not yet exist
+    intro_parts = []
+    for p_key, heading in (
+        ("title_rationale", "# Background and rationale"),
+        ("problem_statement", "# Problem statement"),
+        ("objectives", "# Research questions and objectives"),
+    ):
+        sec = by_key.get(p_key)
+        if sec and sec.text_plain.strip():
+            intro_parts.append(f"{heading}\n{sec.text_plain.strip()}")
+
+    if intro_parts:
+        merged_intro = "\n\n".join(intro_parts)
+        intro_sec = by_key.get("intro")
+        if intro_sec and intro_sec.text_plain.strip():
+            intro_sec.text_plain = f"{intro_sec.text_plain.strip()}\n\n{merged_intro}"
+        elif intro_sec:
+            intro_sec.text_plain = merged_intro
+        else:
+            intro_sec = Section(project_id=project.id, key="intro", title="Introduction", text_plain=merged_intro)
+            db.add(intro_sec)
+        intro_sec.word_count = len(intro_sec.text_plain.split())
+        intro_sec.content_json = json.dumps({"type": "doc", "text": intro_sec.text_plain})
+
+    file_count = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.status == "active").count()
+    project.doc_type = target
+    project.stage = "drafting"
+    project.plan_json = json.dumps(build_research_plan(project.title, project.topic, target, project.method, file_count))
+    db.commit()
+    db.refresh(project)
+    return _project_out(project)
+
+
+@router.post("/{project_id}/concept-map/generate")
+def generate_project_concept_map(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _owned_project(project_id, db, user)
+    db_files = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.status == "active").all()
+    files_data = [
+        {
+            "id": f.id,
+            "filename": f.filename,
+            "section_hint": f.section_hint,
+            "status": f.status or "active",
+            "lines": _loads(f.lines_json, []),
+            "excerpt": f.extracted_text[:2000],
+        }
+        for f in db_files
+    ]
+    cmap = generate_concept_map(project.title, project.topic, project.method, files_data)
+    project.concept_map_json = json.dumps({"nodes": cmap["nodes"], "edges": cmap["edges"]})
+    db.commit()
+    return cmap
+
+
+@router.post("/{project_id}/ai/humanize")
+def ai_humanize(
+    project_id: int,
+    payload: HumanizeIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _owned_project(project_id, db, user)
+    return humanize_draft(
+        text=payload.text,
+        section_key=payload.section_key,
+        tone=payload.tone,
+        method=project.method,
+    )
+
+
+@router.post("/{project_id}/template/upload")
+async def upload_university_template(
+    project_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _owned_project(project_id, db, user)
+    safe = Path(file.filename or "template.docx").name.replace("/", "_")
+    ext = Path(safe).suffix.lower()
+    if ext not in {".docx", ".pdf", ".txt", ".md"}:
+        raise HTTPException(status_code=400, detail="Supported template formats: .docx, .pdf, .txt, .md")
+
+    content = await file.read()
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Template file must be <= 15 MB")
+
+    parsed = parse_university_template(safe, content)
+    raw_existing = _loads(project.template_json, {})
+    prev_tpl = normalize_template_json(raw_existing)
+
+    if ext == ".docx" and parsed.get("is_docx_base"):
+        root = Path(settings.upload_dir) / "templates" / str(project_id)
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / f"{int(time.time() * 1000)}_{safe}"
+        dest.write_bytes(content)
+        _safe_unlink_upload(raw_existing.get("custom_docx_path"))
+        parsed["custom_docx_path"] = str(dest)
+    elif raw_existing.get("custom_docx_path"):
+        parsed["custom_docx_path"] = raw_existing["custom_docx_path"]
+
+    parsed.pop("is_docx_base", None)
+    merged = normalize_template_json(parsed, prev_tpl=prev_tpl)
+    if parsed.get("custom_docx_path"):
+        merged["custom_docx_path"] = parsed["custom_docx_path"]
+    project.template_json = json.dumps(merged)
+    db.commit()
+    db.refresh(project)
+    return {
+        "project": _project_out(project),
+        "extracted": {k: v for k, v in parsed.items() if k != "custom_docx_path"},
+    }
+
+
+@router.delete("/{project_id}/template/custom")
+def clear_university_template(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _owned_project(project_id, db, user)
+    raw_existing = _loads(project.template_json, {})
+    _safe_unlink_upload(raw_existing.get("custom_docx_path"))
+    raw_existing.pop("custom_docx_path", None)
+    raw_existing["custom_template_name"] = ""
+    project.template_json = json.dumps(normalize_template_json(raw_existing))
+    db.commit()
+    db.refresh(project)
+    return _project_out(project)

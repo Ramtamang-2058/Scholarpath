@@ -27,6 +27,7 @@ class ProjectCreate(BaseModel):
     topic: str = ""
     doc_type: str = "thesis"
     method: str = "qualitative"
+    stage: str | None = None
     template_json: dict = Field(default_factory=dict)
     themes_json: list[dict] = Field(default_factory=list)
 
@@ -36,9 +37,12 @@ class ProjectUpdate(BaseModel):
     topic: str | None = None
     doc_type: str | None = None
     method: str | None = None
+    stage: str | None = None
     template_json: dict | None = None
     plan_json: list[dict] | None = None
     themes_json: list[dict] | None = None
+    concept_map_json: dict | None = None
+    playground_text: str | None = None
 
 
 class ProjectOut(BaseModel):
@@ -47,13 +51,26 @@ class ProjectOut(BaseModel):
     topic: str
     doc_type: str
     method: str
+    stage: str
     template_json: dict
     plan_json: list[dict]
     themes_json: list[dict]
+    concept_map_json: dict
+    playground_text: str
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PromoteProjectIn(BaseModel):
+    target_doc_type: str  # thesis | research_paper | manuscript
+
+
+class HumanizeIn(BaseModel):
+    text: str
+    section_key: str = ""
+    tone: str = "academic_natural"
 
 
 class VersionCreate(BaseModel):

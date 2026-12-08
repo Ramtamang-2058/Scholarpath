@@ -25,6 +25,15 @@ def _section_sequence(doc_type: str, method: str, themes: list[dict]) -> list[tu
         ("s", "Family and teacher support"),
     ]
 
+    if doc_type == "proposal":
+        return [
+            ("title_rationale", "Title & background", None),
+            ("problem_statement", "Problem statement & gap", None),
+            ("objectives", "Research questions & objectives", None),
+            ("lit", "Preliminary literature review", lit_themes),
+            ("methods", "Proposed methodology & ethics", None),
+            ("timeline", "Work plan & resources", None),
+        ]
     if doc_type == "research_paper":
         return [
             ("abstract", "Abstract", None),
@@ -314,7 +323,16 @@ def export_docx_bytes(project: dict, sections: list[dict], figures: list[dict], 
     table_style = tpl.get("tb", "academic")
     themes = project.get("themes_json") or []
 
-    doc = Document()
+    custom_path = tpl.get("custom_docx_path")
+    if custom_path and Path(custom_path).is_file():
+        try:
+            doc = Document(custom_path)
+            if doc.paragraphs and any(p.text.strip() for p in doc.paragraphs):
+                doc.add_page_break()
+        except Exception:
+            doc = Document()
+    else:
+        doc = Document()
     for s in doc.sections:
         s.top_margin = Inches(m_top)
         s.bottom_margin = Inches(m_bottom)
@@ -344,11 +362,20 @@ def export_docx_bytes(project: dict, sections: list[dict], figures: list[dict], 
         sr.font.name = font_name
         sr.font.size = Pt(font_size + 2)
 
+    if tpl.get("institution") or tpl.get("department") or tpl.get("degree"):
+        inst_parts = [x for x in (tpl.get("degree"), tpl.get("department"), tpl.get("institution")) if x]
+        ip = doc.add_paragraph()
+        ip.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        ir = ip.add_run(" · ".join(inst_parts))
+        ir.font.name = font_name
+        ir.font.size = Pt(font_size)
+
     meta_p = doc.add_paragraph()
     meta_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     author = tpl.get("author") or "Author"
     version = tpl.get("version") or "1.0"
-    mr = meta_p.add_run(f"{author} · Version {version} · {datetime.now(UTC).strftime('%b %d, %Y')}")
+    sup_part = f" · Supervisor: {tpl['supervisor']}" if tpl.get("supervisor") else ""
+    mr = meta_p.add_run(f"{author}{sup_part} · Version {version} · {datetime.now(UTC).strftime('%b %d, %Y')}")
     mr.font.name = font_name
     mr.font.size = Pt(max(9, font_size - 1))
     mr.font.color.rgb = RGBColor(0x55, 0x55, 0x55)

@@ -1,8 +1,10 @@
 import type {
   AIGuidanceResponse,
   AuditReport,
+  ConceptMapData,
   DiscussMessage,
   Figure,
+  HumanizeResponse,
   Project,
   ProjectDetail,
   Reference,
@@ -160,6 +162,22 @@ export const api = {
 
   aiGuidance: (id: number, body: { section_key: string; text: string; mode: string; brief_text?: string; question?: string }) =>
     req<AIGuidanceResponse>(`/projects/${id}/ai/guidance`, { method: 'POST', body: JSON.stringify(body) }),
+  promoteProject: (id: number, target_doc_type: 'thesis' | 'research_paper' | 'manuscript') =>
+    req<Project>(`/projects/${id}/promote`, { method: 'POST', body: JSON.stringify({ target_doc_type }) }),
+  generateConceptMap: (id: number) =>
+    req<ConceptMapData>(`/projects/${id}/concept-map/generate`, { method: 'POST' }),
+  humanizeDraft: (id: number, body: { text: string; section_key?: string; tone?: string }) =>
+    req<HumanizeResponse>(`/projects/${id}/ai/humanize`, { method: 'POST', body: JSON.stringify(body) }),
+  uploadUniversityTemplate: async (id: number, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ project: Project; extracted: Record<string, unknown> }>(`/projects/${id}/template/upload`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  clearUniversityTemplate: (id: number) =>
+    req<Project>(`/projects/${id}/template/custom`, { method: 'DELETE' }),
 
   audit: (id: number) => req<AuditReport>(`/projects/${id}/audit`),
 

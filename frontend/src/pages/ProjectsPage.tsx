@@ -14,7 +14,7 @@ export default function ProjectsPage({
   const [projects, setProjects] = useState<Project[]>([]);
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
-  const [docType, setDocType] = useState<'thesis' | 'research_paper' | 'manuscript'>('thesis');
+  const [docType, setDocType] = useState<'proposal' | 'thesis' | 'research_paper' | 'manuscript'>('proposal');
   const [method, setMethod] = useState<'qualitative' | 'quantitative' | 'mixed'>('qualitative');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -115,6 +115,7 @@ export default function ProjectsPage({
           <div className="field">
             <label htmlFor="p-type">Document type</label>
             <select id="p-type" value={docType} onChange={(e) => setDocType(e.target.value as typeof docType)}>
+              <option value="proposal">Research proposal (promote to thesis/paper later)</option>
               <option value="thesis">Thesis or dissertation</option>
               <option value="research_paper">Research paper</option>
               <option value="manuscript">Journal manuscript (with declarations &amp; cover letter)</option>

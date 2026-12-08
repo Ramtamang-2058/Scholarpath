@@ -22,6 +22,33 @@ export default function OverviewPlanView({
   const [topic, setTopic] = useState(project.topic || '');
   const [prevPropTopic, setPrevPropTopic] = useState(project.topic || '');
   const [saving, setSaving] = useState(false);
+  const [promoteTarget, setPromoteTarget] = useState<'thesis' | 'research_paper' | 'manuscript'>('thesis');
+  const [promoting, setPromoting] = useState(false);
+
+  const stages: Array<{ id: ProjectDetail['project']['stage']; label: string }> = [
+    { id: 'proposal', label: '1. Proposal' },
+    { id: 'concept', label: '2. Concept & Sources' },
+    { id: 'drafting', label: '3. Drafting' },
+    { id: 'final', label: '4. Final Manuscript' },
+  ];
+  const currentStage = project.stage || (project.doc_type === 'proposal' ? 'proposal' : 'drafting');
+
+  async function setStage(stage: ProjectDetail['project']['stage']) {
+    await api.updateProject(project.id, { stage });
+    await onReload();
+    toast(`Stage updated to ${stage}`);
+  }
+
+  async function promote() {
+    setPromoting(true);
+    try {
+      await api.promoteProject(project.id, promoteTarget);
+      await onReload();
+      toast(`Promoted proposal to ${promoteTarget.replace('_', ' ')}`);
+    } finally {
+      setPromoting(false);
+    }
+  }
 
   if ((project.topic || '') !== prevPropTopic) {
     setPrevPropTopic(project.topic || '');
@@ -81,17 +108,62 @@ export default function OverviewPlanView({
         <div>
           <h1>Plan</h1>
           <p className="hint">
-            Research question, live manuscript progress, and your 10-step workflow roadmap.
+            Track your study from proposal through concept mapping, drafting, and final export.
           </p>
         </div>
         <div className="row">
+          <button type="button" className="g" onClick={() => onNavigate('playground')}>
+            Playground &amp; Map
+          </button>
           <button type="button" className="g" onClick={() => onNavigate('sources')}>
             Sources &amp; screening
           </button>
-          <button type="button" className="b" onClick={() => onNavigate('write', 'intro')}>
+          <button type="button" className="b" onClick={() => onNavigate('write', sections[0]?.key || 'intro')}>
             Write draft
           </button>
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+          <strong style={{ fontSize: 13.5 }}>Research stage</strong>
+          <span className="subtle">Click a stage to track where this project stands</span>
+        </div>
+        <div className="stage-bar">
+          {stages.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              className={`stage-pill${currentStage === st.id ? ' on' : ''}`}
+              onClick={() => void setStage(st.id)}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
+
+        {project.doc_type === 'proposal' && (
+          <div className="note-bar" style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <strong>Proposal mode active.</strong> Ready to expand into your full study? Promoting preserves all written text, concept maps, sources, and references.
+            </div>
+            <div className="row">
+              <select
+                value={promoteTarget}
+                onChange={(e) => setPromoteTarget(e.target.value as typeof promoteTarget)}
+                aria-label="Promote proposal target type"
+                style={{ width: 170, minHeight: 36 }}
+              >
+                <option value="thesis">Thesis / Dissertation</option>
+                <option value="research_paper">Research paper</option>
+                <option value="manuscript">Journal manuscript</option>
+              </select>
+              <button type="button" className="b sm" onClick={promote} disabled={promoting}>
+                {promoting ? 'Promoting…' : 'Promote proposal'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="stat-grid">

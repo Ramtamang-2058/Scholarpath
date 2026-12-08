@@ -57,6 +57,22 @@ DISCUSS_PROMPTS = {
         "Why does this manuscript fit this specific journal's scope and readership?",
         "What makes the contribution novel and timely?",
     ],
+    "title_rationale": [
+        "What is the core topic, why is it urgent now, and who benefits from this study?",
+        "What background context frames your proposal?",
+    ],
+    "problem_statement": [
+        "What specific knowledge or practice gap exists, and what evidence proves it is unresolved?",
+        "What happens if this problem remains unaddressed?",
+    ],
+    "objectives": [
+        "What are your main research objective and 2–4 specific objectives or hypotheses?",
+        "How does each objective align with your methodology?",
+    ],
+    "timeline": [
+        "What are the concrete research phases, ethical milestones, and resource requirements?",
+        "How will risks or delays be mitigated?",
+    ],
 }
 
 ASK_GLOSSARY = {
@@ -125,6 +141,20 @@ def discuss_reply(section_key: str, method: str, messages: list[dict], topic: st
 
 
 def build_research_plan(title: str, topic: str, doc_type: str, method: str, file_count: int = 0) -> list[dict]:
+    if doc_type == "proposal":
+        return [
+            {"step": 1, "title": "Frame title, background & rationale", "ai_role": "Sharpens your proposal topic into a clear scholarly rationale.", "status": "done" if topic.strip() else "pending"},
+            {"step": 2, "title": "Map concepts & research gap", "ai_role": "Builds a visual concept map connecting theory, evidence, and your gap.", "status": "pending"},
+            {"step": 3, "title": "State problem & research objectives", "ai_role": f"Aligns {method} questions/hypotheses with measurable aims.", "status": "pending"},
+            {"step": 4, "title": "Upload & screen preliminary literature", "ai_role": f"Parses foundational papers into citeable lines ({file_count} uploaded).", "status": "done" if file_count > 0 else "pending"},
+            {"step": 5, "title": "Draft preliminary literature synthesis", "ai_role": "Maps themes and disagreements across prior studies.", "status": "pending"},
+            {"step": 6, "title": "Specify proposed methodology & ethics", "ai_role": "Checks sampling, instruments/coding, and IRB/ethics protocol.", "status": "pending"},
+            {"step": 7, "title": "Plan timeline, resources & deliverables", "ai_role": "Structures realistic milestones, tables, and budget/resource needs.", "status": "pending"},
+            {"step": 8, "title": "Refine author voice & humanize prose", "ai_role": "Flags stiff phrasing, passive bloat, and ungrounded claims.", "status": "pending"},
+            {"step": 9, "title": "Apply college / university template", "ai_role": "Extracts margins, fonts, and spacing from your institution template.", "status": "pending"},
+            {"step": 10, "title": "Audit proposal & promote to full study", "ai_role": "Exports proposal DOCX/MD and promotes seamlessly to thesis/paper.", "status": "pending"},
+        ]
+
     doc_label = {
         "thesis": "thesis",
         "research_paper": "research paper",
@@ -623,4 +653,352 @@ def audit_manuscript(
         "plan_verdict": plan_verdict,
         "issues": issues,
         "passes": passes,
+    }
+
+
+def generate_concept_map(
+    title: str,
+    topic: str,
+    method: str,
+    files: list[dict],
+) -> dict:
+    """Generate a source-grounded visual concept map for the author."""
+    if settings.openai_api_key:
+        try:
+            indexed = _rank_lines_for_query(files, f"{title} {topic}", limit=10)
+            valid_refs = {(x["file_id"], x["line"]): x for x in indexed}
+            prompt = {
+                "title": title,
+                "topic": topic,
+                "method": method,
+                "source_lines": indexed,
+                "instruction": (
+                    "Return JSON with keys: nodes (list of {id, label, role, summary, file_id, line}), "
+                    "edges (list of {id, source, target, label}). "
+                    "Roles must be one of: question, concept, evidence, method, gap. "
+                    "Only cite file_id and line that appear in source_lines; otherwise null."
+                ),
+            }
+            body = json.dumps({
+                "model": settings.ai_model,
+                "messages": [
+                    {"role": "system", "content": "You are Paperwise, building an author-owned concept map."},
+                    {"role": "user", "content": json.dumps(prompt)},
+                ],
+                "temperature": 0.25,
+            }).encode()
+            req = urllib.request.Request(
+                settings.openai_base_url.rstrip("/") + "/chat/completions",
+                data=body,
+                headers={"Authorization": f"Bearer {settings.openai_api_key}", "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode())
+            parsed = json.loads(data["choices"][0]["message"]["content"])
+            raw_nodes = parsed.get("nodes", [])[:10]
+            raw_edges = parsed.get("edges", [])[:14]
+            if raw_nodes:
+                nodes = []
+                for idx, n in enumerate(raw_nodes):
+                    ref = valid_refs.get((n.get("file_id"), n.get("line")))
+                    col = idx % 3
+                    row = idx // 3
+                    nodes.append({
+                        "id": str(n.get("id") or f"n{idx + 1}"),
+                        "label": str(n.get("label") or "Concept")[:80],
+                        "role": n.get("role") if n.get("role") in {"question", "concept", "evidence", "method", "gap"} else "concept",
+                        "summary": str(n.get("summary") or "")[:240],
+                        "file_id": ref["file_id"] if ref else None,
+                        "filename": ref["filename"] if ref else None,
+                        "line": ref["line"] if ref else None,
+                        "x": 90 + col * 260,
+                        "y": 60 + row * 150,
+                    })
+                valid_ids = {n["id"] for n in nodes}
+                edges = [
+                    {
+                        "id": str(e.get("id") or f"e{ei + 1}"),
+                        "source": str(e.get("source")),
+                        "target": str(e.get("target")),
+                        "label": str(e.get("label") or "relates to")[:40],
+                    }
+                    for ei, e in enumerate(raw_edges)
+                    if str(e.get("source")) in valid_ids and str(e.get("target")) in valid_ids
+                ]
+                return {"nodes": nodes, "edges": edges, "note": f"Model-mapped ({settings.ai_model}) with source verification."}
+        except Exception:
+            pass
+
+    # Grounded deterministic concept map builder
+    focus = (topic or title or "Core research focus").strip()
+    terms = _tokens(focus)
+    c1 = terms[0].capitalize() if len(terms) > 0 else "Primary Construct"
+    c2 = terms[1].capitalize() if len(terms) > 1 else "Contextual Factor"
+    c3 = terms[2].capitalize() if len(terms) > 2 else "Outcome Variable"
+
+    evidence_lines = _rank_lines_for_query(files, focus, limit=3)
+
+    nodes = [
+        {
+            "id": "n_q",
+            "label": (title or "Research Question")[:60],
+            "role": "question",
+            "summary": focus[:220],
+            "file_id": None,
+            "filename": None,
+            "line": None,
+            "x": 340,
+            "y": 40,
+        },
+        {
+            "id": "n_c1",
+            "label": f"{c1} & {c2}",
+            "role": "concept",
+            "summary": f"Core conceptual relationship between {c1.lower()} and {c2.lower()}.",
+            "file_id": None,
+            "filename": None,
+            "line": None,
+            "x": 80,
+            "y": 190,
+        },
+        {
+            "id": "n_c2",
+            "label": f"{c3} Mechanisms",
+            "role": "concept",
+            "summary": f"How {c3.lower()} shifts across your study population or setting.",
+            "file_id": None,
+            "filename": None,
+            "line": None,
+            "x": 340,
+            "y": 190,
+        },
+        {
+            "id": "n_gap",
+            "label": "Unresolved Literature Gap",
+            "role": "gap",
+            "summary": "What existing studies leave unmeasured or under-explained.",
+            "file_id": None,
+            "filename": None,
+            "line": None,
+            "x": 600,
+            "y": 190,
+        },
+        {
+            "id": "n_m",
+            "label": f"{method.capitalize()} Inquiry",
+            "role": "method",
+            "summary": f"Empirical {method} design, sampling, and ethics protocol addressing the gap.",
+            "file_id": None,
+            "filename": None,
+            "line": None,
+            "x": 340,
+            "y": 350,
+        },
+    ]
+
+    edges = [
+        {"id": "e1", "source": "n_c1", "target": "n_q", "label": "frames"},
+        {"id": "e2", "source": "n_c2", "target": "n_q", "label": "explains"},
+        {"id": "e3", "source": "n_gap", "target": "n_q", "label": "motivates"},
+        {"id": "e4", "source": "n_m", "target": "n_gap", "label": "investigates"},
+        {"id": "e5", "source": "n_c1", "target": "n_c2", "label": "influences"},
+    ]
+
+    for idx, ev in enumerate(evidence_lines):
+        nid = f"n_ev{idx + 1}"
+        nodes.append({
+            "id": nid,
+            "label": f"{ev['filename'][:22]} (L{ev['line']})",
+            "role": "evidence",
+            "summary": ev["excerpt"][:200],
+            "file_id": ev["file_id"],
+            "filename": ev["filename"],
+            "line": ev["line"],
+            "x": 80 + idx * 260,
+            "y": 500,
+        })
+        target = "n_c1" if idx == 0 else ("n_c2" if idx == 1 else "n_gap")
+        edges.append({
+            "id": f"eev{idx + 1}",
+            "source": nid,
+            "target": target,
+            "label": "evidences",
+        })
+
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "note": (
+            f"Mapped from your topic and {len(evidence_lines)} source-line anchor(s)."
+            if evidence_lines
+            else "Mapped from your topic. Upload papers in Sources to attach line-grounded evidence nodes."
+        ),
+    }
+
+
+HUMANIZER_PHRASES: list[tuple[str, str, str]] = [
+    ("delve into", "examine / analyze", "Overused generic phrasing; name the specific analytical action."),
+    ("it is worth noting that", "notably / directly state the point", "Throat-clearing opener slows down scholarly prose."),
+    ("in today's rapidly evolving", "in recent", "Journalistic cliché; anchor in a specific timeframe or context."),
+    ("plays a crucial role", "shapes / drives / strongly influences", "Vague filler; specify how or how much it matters."),
+    ("a myriad of", "several / diverse / many", "Inflated diction; prefer concrete count or scope."),
+    ("serves as a testament to", "demonstrates / shows", "Dramatic phrasing out of place in empirical writing."),
+    ("underscores the importance of", "highlights why ... matters", "Stiff nominal phrasing; state the direct implication."),
+    ("in order to", "to", "Wordy connector; tighten for cleaner rhythm."),
+    ("due to the fact that", "because", "Wordy clause; direct causal phrasing reads more naturally."),
+    ("a significant number of", "many / N participants", "Prefer exact count or concise quantifier."),
+    ("utilize", "use", "Unnecessary Latinate inflation; plain verbs read more human."),
+    ("commence", "begin / start", "Overly formal verb when plain English is clearer."),
+    ("as a result of", "because of / from", "Trim prepositional stacking."),
+]
+
+
+def humanize_draft(
+    text: str,
+    section_key: str = "",
+    tone: str = "academic_natural",
+    method: str = "qualitative",
+) -> dict:
+    """Analyze prose rhythm, stiffness, passive bloat, and propose author-voice humanizer edits."""
+    raw = (text or "").strip()
+    if not raw:
+        return {
+            "score": 0,
+            "word_count": 0,
+            "sentence_count": 0,
+            "avg_sentence_words": 0,
+            "cadence_note": "Write or paste a paragraph first to inspect voice and rhythm.",
+            "suggestions": [],
+            "polished_preview": "",
+        }
+
+    if settings.openai_api_key:
+        try:
+            prompt = {
+                "text": raw[:4000],
+                "section_key": section_key,
+                "method": method,
+                "tone": tone,
+                "instruction": (
+                    "Act as an academic editor helping an author sound natural, clear, and authentically human "
+                    "(never fabricating citations or altering factual meaning). "
+                    "Return JSON with keys: score (0-100), cadence_note (string), "
+                    "suggestions (list of {original, replacement, reason, kind}), polished_preview (string)."
+                ),
+            }
+            body = json.dumps({
+                "model": settings.ai_model,
+                "messages": [
+                    {"role": "system", "content": "You are Paperwise's Author Voice & Humanizer Coach."},
+                    {"role": "user", "content": json.dumps(prompt)},
+                ],
+                "temperature": 0.3,
+            }).encode()
+            req = urllib.request.Request(
+                settings.openai_base_url.rstrip("/") + "/chat/completions",
+                data=body,
+                headers={"Authorization": f"Bearer {settings.openai_api_key}", "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode())
+            parsed = json.loads(data["choices"][0]["message"]["content"])
+            sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw) if s.strip()]
+            words = raw.split()
+            return {
+                "score": int(parsed.get("score", 80)),
+                "word_count": len(words),
+                "sentence_count": len(sentences),
+                "avg_sentence_words": round(len(words) / max(1, len(sentences)), 1),
+                "cadence_note": str(parsed.get("cadence_note", "")),
+                "suggestions": parsed.get("suggestions", [])[:8],
+                "polished_preview": str(parsed.get("polished_preview", raw)),
+            }
+        except Exception:
+            pass
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw) if s.strip()]
+    lengths = [len(s.split()) for s in sentences] or [len(raw.split())]
+    total_words = sum(lengths)
+    avg_len = round(total_words / len(lengths), 1)
+    spread = (max(lengths) - min(lengths)) if len(lengths) > 1 else 0
+
+    suggestions: list[dict] = []
+    polished = raw
+
+    # 1. Detect stiff / robotic phrases & wordy nominalizations
+    for phrase, repl, reason in HUMANIZER_PHRASES:
+        pattern = re.compile(re.escape(phrase), re.IGNORECASE)
+        m = pattern.search(polished)
+        if m:
+            matched_text = m.group(0)
+            simple_repl = repl.split("/")[0].strip()
+            if matched_text[0].isupper():
+                simple_repl = simple_repl[0].upper() + simple_repl[1:]
+            suggestions.append({
+                "original": matched_text,
+                "replacement": simple_repl,
+                "reason": reason,
+                "kind": "voice",
+            })
+            polished = pattern.sub(simple_repl, polished)
+
+    # 2. Flag overly long sentences (>34 words)
+    for s in sentences:
+        wc_s = len(s.split())
+        if wc_s > 34 and len(suggestions) < 8:
+            suggestions.append({
+                "original": s[:140] + ("…" if len(s) > 140 else ""),
+                "replacement": "Split into two shorter sentences: state the finding first, then the mechanism.",
+                "reason": f"Long sentence ({wc_s} words) tires readers; varying short and medium sentences sounds more natural.",
+                "kind": "rhythm",
+            })
+
+    # 3. Flag passive voice clusters
+    passive_hits = re.findall(r"\b(?:was|were|is|are|been)\s+\w+ed\b", raw, re.IGNORECASE)
+    if len(passive_hits) >= 3 and len(suggestions) < 8:
+        suggestions.append({
+            "original": ", ".join(passive_hits[:3]),
+            "replacement": "Use active subjects where appropriate (e.g., 'Participants reported…' or 'We interviewed…').",
+            "reason": f"Detected {len(passive_hits)} passive constructions; active verbs clarify who acted.",
+            "kind": "clarity",
+        })
+
+    # 4. Flag repetitive sentence openers
+    openers = [s.split()[0].lower().strip(",.") for s in sentences if s.split()]
+    for op in set(openers):
+        if openers.count(op) >= 3 and len(suggestions) < 8:
+            suggestions.append({
+                "original": f"Repeated opener '{op.capitalize()}' ({openers.count(op)}x)",
+                "replacement": "Vary your paragraph openings with transitions tied to evidence or contrast.",
+                "reason": "Repetitive sentence starts flatten your natural author rhythm.",
+                "kind": "rhythm",
+            })
+
+    # 5. Check citation grounding if paragraph has >= 45 words and no ((cite)) or {{fig}}
+    if total_words >= 45 and "((" not in raw and "{{" not in raw and section_key not in {"abstract", "acknowledgments"}:
+        suggestions.append({
+            "original": "Paragraph has no citation or figure marker",
+            "replacement": "Anchor key claims with ((cite_key)) or {{figure_key}}.",
+            "reason": "Grounded author prose ties empirical claims to specific sources or tables.",
+            "kind": "grounding",
+        })
+
+    if len(sentences) >= 3 and spread <= 3:
+        cadence_note = f"Sentence lengths are very uniform ({min(lengths)}–{max(lengths)} words). Mix in a crisp 8–12 word sentence for natural human cadence."
+    elif avg_len > 26:
+        cadence_note = f"Average sentence length is {avg_len} words. Trimming filler phrases will sharpen your author voice."
+    else:
+        cadence_note = f"Healthy sentence rhythm ({len(sentences)} sentences, avg {avg_len} words, range {min(lengths)}–{max(lengths)})."
+
+    penalty = len([s for s in suggestions if s["kind"] in {"voice", "clarity"}]) * 8 + (6 if len(sentences) >= 3 and spread <= 3 else 0)
+    score = max(48, min(98, 96 - penalty))
+
+    return {
+        "score": score,
+        "word_count": total_words,
+        "sentence_count": len(sentences),
+        "avg_sentence_words": avg_len,
+        "cadence_note": cadence_note,
+        "suggestions": suggestions,
+        "polished_preview": polished,
     }

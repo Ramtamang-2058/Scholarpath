@@ -37,17 +37,67 @@ export type TemplateConfig = {
   sub: string;
   author: string;
   version: string;
+  institution?: string;
+  department?: string;
+  degree?: string;
+  supervisor?: string;
+  custom_template_name?: string;
+};
+
+export type ConceptNode = {
+  id: string;
+  label: string;
+  role: 'question' | 'concept' | 'evidence' | 'method' | 'gap';
+  summary: string;
+  file_id?: number | null;
+  filename?: string | null;
+  line?: number | null;
+  x: number;
+  y: number;
+};
+
+export type ConceptEdge = {
+  id: string;
+  source: string;
+  target: string;
+  label: string;
+};
+
+export type ConceptMapData = {
+  nodes: ConceptNode[];
+  edges: ConceptEdge[];
+  note?: string;
+};
+
+export type HumanizeSuggestion = {
+  original: string;
+  replacement: string;
+  reason: string;
+  kind: 'voice' | 'rhythm' | 'clarity' | 'grounding';
+};
+
+export type HumanizeResponse = {
+  score: number;
+  word_count: number;
+  sentence_count: number;
+  avg_sentence_words: number;
+  cadence_note: string;
+  suggestions: HumanizeSuggestion[];
+  polished_preview: string;
 };
 
 export type Project = {
   id: number;
   title: string;
   topic: string;
-  doc_type: 'thesis' | 'research_paper' | 'manuscript';
+  doc_type: 'proposal' | 'thesis' | 'research_paper' | 'manuscript';
   method: 'qualitative' | 'quantitative' | 'mixed';
+  stage: 'proposal' | 'concept' | 'drafting' | 'final';
   template_json: TemplateConfig;
   plan_json: PlanStep[];
   themes_json: ThemeDef[];
+  concept_map_json: ConceptMapData;
+  playground_text: string;
   created_at: string;
   updated_at: string;
 };

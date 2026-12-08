@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import FiguresView from '../components/FiguresView';
 import FormatSettingsView, { type SettingsTab } from '../components/FormatSettingsView';
 import OverviewPlanView from '../components/OverviewPlanView';
+import PlaygroundConceptView, { type PlaygroundTab } from '../components/PlaygroundConceptView';
 import ReferencesView from '../components/ReferencesView';
 import ReviewExportView, { type ReviewTab } from '../components/ReviewExportView';
 import SourceDrawer, { type DrawerData } from '../components/SourceDrawer';
@@ -12,9 +13,10 @@ import { applyThemeAndTemplate, getSectionsForProject, wordCount } from '../lib/
 import type { Project, ProjectDetail, User } from '../lib/types';
 
 type ResolvedNav = {
-  view: 'plan' | 'sources' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
+  view: 'plan' | 'playground' | 'sources' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
   secKey?: string;
   subKey?: string;
+  playgroundTab?: PlaygroundTab;
   sourcesTab?: SourcesTab;
   reviewTab?: ReviewTab;
   settingsTab?: SettingsTab;
@@ -32,6 +34,10 @@ function resolveNavTarget(rawView: string | null, rawSec?: string | null, rawTab
   };
 
   if (v === 'plan') return { view: 'plan' };
+  if (v === 'playground' || v === 'concept') {
+    const t: PlaygroundTab = rawTab === 'scratchpad' ? 'scratchpad' : 'map';
+    return { view: 'playground', playgroundTab: t };
+  }
   if (v === 'sources' || v === 'files') {
     const t: SourcesTab = rawTab === 'analysis' || rawTab === 'screen' || rawTab === 'files' ? rawTab : 'files';
     return { view: 'sources', sourcesTab: t };
@@ -88,6 +94,7 @@ export default function WorkspacePage({
   const [view, setView] = useState<ResolvedNav['view']>(initialNav.view);
   const [secKey, setSecKey] = useState<string>(initialNav.secKey || 'intro');
   const [subKey, setSubKey] = useState<string>(initialNav.subKey || 'a');
+  const [playgroundTab, setPlaygroundTab] = useState<PlaygroundTab>(initialNav.playgroundTab || 'map');
   const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialNav.sourcesTab || 'files');
   const [reviewTab, setReviewTab] = useState<ReviewTab>(initialNav.reviewTab || 'audit');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(initialNav.settingsTab || 'template');
@@ -216,13 +223,14 @@ export default function WorkspacePage({
       url.searchParams.delete('tab');
     } else {
       url.searchParams.delete('sec');
-      if (view === 'sources') url.searchParams.set('tab', sourcesTab);
+      if (view === 'playground') url.searchParams.set('tab', playgroundTab);
+      else if (view === 'sources') url.searchParams.set('tab', sourcesTab);
       else if (view === 'review') url.searchParams.set('tab', reviewTab);
       else if (view === 'settings') url.searchParams.set('tab', settingsTab);
       else url.searchParams.delete('tab');
     }
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [project.id, view, secKey, subKey, activeSection, sourcesTab, reviewTab, settingsTab]);
+  }, [project.id, view, secKey, subKey, activeSection, playgroundTab, sourcesTab, reviewTab, settingsTab]);
 
   const saveSectionNow = useCallback(
     async (key: string) => {
@@ -330,6 +338,7 @@ export default function WorkspacePage({
       await flushPendingSaves();
       const target = resolveNavTarget(rawView, rawSec);
       setView(target.view);
+      if (target.playgroundTab) setPlaygroundTab(target.playgroundTab);
       if (target.sourcesTab) setSourcesTab(target.sourcesTab);
       if (target.reviewTab) setReviewTab(target.reviewTab);
       if (target.settingsTab) setSettingsTab(target.settingsTab);
@@ -454,6 +463,12 @@ export default function WorkspacePage({
           <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} onClick={() => navigateTo('plan')}>
             <span>Plan</span>
           </button>
+          <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} onClick={() => navigateTo('playground')}>
+            <span>Playground</span>
+            {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
+              <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
+            )}
+          </button>
           <button type="button" className={`nb${view === 'sources' ? ' on' : ''}`} onClick={() => navigateTo('sources')}>
             <span>Sources</span>
             {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
@@ -514,6 +529,25 @@ export default function WorkspacePage({
             onReload={load}
             onNavigate={(v, s) => {
               void navigateTo(v, s);
+            }}
+            toast={toast}
+          />
+        )}
+
+        {view === 'playground' && (
+          <PlaygroundConceptView
+            detail={detail}
+            sections={sections}
+            tab={playgroundTab}
+            setTab={setPlaygroundTab}
+            onReload={load}
+            onOpenLine={openSourceLine}
+            onCopyToSection={async (targetKey, targetTitle, textToAppend) => {
+              const existing = textMapRef.current[targetKey] || '';
+              const next = existing.trim() ? `${existing.trim()}\n\n${textToAppend.trim()}` : textToAppend.trim();
+              await handleChangeText(targetKey, targetTitle, next, true);
+              await navigateTo('write', targetKey);
+              toast(`Appended scratchpad to ${targetTitle}`);
             }}
             toast={toast}
           />

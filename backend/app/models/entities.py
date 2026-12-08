@@ -32,9 +32,12 @@ class Project(Base):
     topic: Mapped[str] = mapped_column(Text, default="")
     doc_type: Mapped[str] = mapped_column(String(64), default="thesis")
     method: Mapped[str] = mapped_column(String(64), default="qualitative")
+    stage: Mapped[str] = mapped_column(String(32), default="drafting")
     template_json: Mapped[str] = mapped_column(Text, default="{}")
     plan_json: Mapped[str] = mapped_column(Text, default="[]")
     themes_json: Mapped[str] = mapped_column(Text, default="[]")
+    concept_map_json: Mapped[str] = mapped_column(Text, default='{"nodes":[],"edges":[]}')
+    playground_text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
