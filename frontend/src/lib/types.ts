@@ -291,3 +291,61 @@ export type HumanizeAllResponse = {
   average_score: number;
   sections: HumanizeAllSectionResult[];
 };
+
+export type KnowledgeGraphAnalysis = {
+  node_count: number;
+  edge_count: number;
+  yes_count: number;
+  no_count: number;
+  hubs: Array<{ id: string; label: string; role: string; degree: number; filename?: string | null; line?: number | null }>;
+  orphans: string[];
+  ungrounded_concepts: string[];
+  tensions: string[];
+  supporting_paths: string[];
+  discussion_brief: string;
+  note: string;
+};
+
+export type SurveyQuestionType = 'short_text' | 'paragraph' | 'multiple_choice' | 'checkboxes' | 'likert_scale';
+
+export type SurveyQuestion = {
+  id: string;
+  type: SurveyQuestionType;
+  title: string;
+  description: string;
+  required: boolean;
+  options: string[];
+  scale_min: number;
+  scale_max: number;
+  scale_low_label: string;
+  scale_high_label: string;
+};
+
+export type SurveyResponseItem = {
+  id: number;
+  respondent_label: string;
+  answers: Record<string, string | number | string[]>;
+  created_at: string;
+};
+
+export type Survey = {
+  id: number;
+  project_id: number;
+  share_token: string;
+  title: string;
+  description: string;
+  is_open: boolean;
+  questions: SurveyQuestion[];
+  response_count: number;
+  responses: SurveyResponseItem[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type PublicSurvey = {
+  share_token: string;
+  title: string;
+  description: string;
+  is_open: boolean;
+  questions: SurveyQuestion[];
+};

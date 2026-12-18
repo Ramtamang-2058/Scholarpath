@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { SectionDef } from '../lib/docEngine';
-import type { ConceptEdge, ConceptMapData, ConceptNode, HumanizeResponse, ProjectDetail } from '../lib/types';
+import type { ConceptEdge, ConceptMapData, ConceptNode, HumanizeResponse, KnowledgeGraphAnalysis, ProjectDetail } from '../lib/types';
+import ObsidianGraphCanvas from './ObsidianGraphCanvas';
 
 export type PlaygroundTab = 'map' | 'scratchpad';
 
@@ -54,6 +55,8 @@ export default function PlaygroundConceptView({
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [briefTargetSec, setBriefTargetSec] = useState(sections[0]?.key || 'intro');
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [mapMode, setMapMode] = useState<'board' | 'graph'>('graph');
+  const [graphAnalysis, setGraphAnalysis] = useState<KnowledgeGraphAnalysis | null>(null);
 
   // Scratchpad & Humanizer state
   const [scratch, setScratch] = useState(project.playground_text || '');
@@ -76,6 +79,100 @@ export default function PlaygroundConceptView({
   async function saveMap(next: ConceptMapData) {
     setMapData(next);
     await api.updateProject(project.id, { concept_map_json: next });
+  }
+
+  async function syncSourcesAndThemesIntoGraph() {
+    const existingLabels = new Set(mapData.nodes.map((n) => n.label.toLowerCase()));
+    const nextNodes = [...mapData.nodes];
+    const nextEdges = [...mapData.edges];
+    const anchorId =
+      nextNodes.find((n) => n.role === 'question')?.id || nextNodes[0]?.id || 'n_root';
+
+    if (nextNodes.length === 0) {
+      nextNodes.push({
+        id: 'n_root',
+        label: project.title.slice(0, 48) || 'Research Focus',
+        role: 'question',
+        summary: project.topic || '',
+        x: 350,
+        y: 220,
+      });
+    }
+
+    let added = 0;
+    for (const th of project.themes_json || []) {
+      if (existingLabels.has(th.title.toLowerCase())) continue;
+      const nid = `n_th_${th.key}`;
+      nextNodes.push({
+        id: nid,
+        label: th.title,
+        role: 'concept',
+        summary: `Qualitative theme from study plan`,
+        x: 110 + (nextNodes.length % 4) * 190,
+        y: 80 + Math.floor(nextNodes.length / 4) * 140,
+      });
+      nextEdges.push({
+        id: `e_th_${th.key}`,
+        source: nid,
+        target: anchorId,
+        label: 'theme',
+        polarity: 'yes',
+      });
+      existingLabels.add(th.title.toLowerCase());
+      added++;
+    }
+
+    for (const f of detail.files.filter((x) => x.status === 'active').slice(0, 8)) {
+      const shortName = f.filename.slice(0, 28);
+      if (existingLabels.has(shortName.toLowerCase())) continue;
+      const nid = `n_src_${f.id}`;
+      nextNodes.push({
+        id: nid,
+        label: shortName,
+        role: 'evidence',
+        summary: f.analysis?.stance_reason || `${f.line_count} indexed lines`,
+        file_id: f.id,
+        filename: f.filename,
+        line: 1,
+        x: 90 + (nextNodes.length % 4) * 190,
+        y: 90 + Math.floor(nextNodes.length / 4) * 140,
+      });
+      nextEdges.push({
+        id: `e_src_${f.id}`,
+        source: nid,
+        target: anchorId,
+        label: f.analysis?.agree === 'disagree' ? 'No · tension' : 'Yes · evidence',
+        polarity: f.analysis?.agree === 'disagree' ? 'no' : 'yes',
+      });
+      existingLabels.add(shortName.toLowerCase());
+      added++;
+    }
+
+    await saveMap({ nodes: nextNodes, edges: nextEdges });
+    toast(added > 0 ? `Synced ${added} theme/source nodes into Knowledge Graph` : 'All active themes and sources are already in the graph');
+  }
+
+  async function runGraphAnalysis() {
+    setMapBusy(true);
+    try {
+      const res = await api.analyzeKnowledgeGraph(project.id);
+      setGraphAnalysis(res);
+      toast('Athena analyzed Knowledge Graph');
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Graph analysis failed');
+    } finally {
+      setMapBusy(false);
+    }
+  }
+
+  async function sendAnalysisToDiscussion(briefText: string) {
+    const targetSec = sections.find((s) => s.key === 'discussion') ? 'discussion' : sections[0]?.key || 'intro';
+    await api.updateSectionState(project.id, targetSec, {
+      brief_text: briefText,
+      brief_finalized: true,
+    });
+    await onReload();
+    toast(`Knowledge Graph synthesis sent to ${targetSec} brief`);
   }
 
   async function generateMap() {
@@ -257,8 +354,28 @@ export default function PlaygroundConceptView({
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <div className="row">
+                <div className="seg" role="tablist" aria-label="Concept map view style">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mapMode === 'graph'}
+                    className={`seg-btn${mapMode === 'graph' ? ' on' : ''}`}
+                    onClick={() => setMapMode('graph')}
+                  >
+                    Obsidian Graph
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mapMode === 'board'}
+                    className={`seg-btn${mapMode === 'board' ? ' on' : ''}`}
+                    onClick={() => setMapMode('board')}
+                  >
+                    Card Board
+                  </button>
+                </div>
                 <button type="button" className="b sm" onClick={generateMap} disabled={mapBusy}>
-                  {mapBusy ? 'Mapping concepts…' : 'Generate concept map from topic & sources'}
+                  {mapBusy ? 'Mapping concepts…' : 'Generate from topic & sources'}
                 </button>
                 <form className="row" onSubmit={addNode}>
                   <input
@@ -285,17 +402,19 @@ export default function PlaygroundConceptView({
                 </form>
               </div>
               <div className="row">
-                <div className="seg" role="tablist" aria-label="Filter mindmap connections">
-                  <button type="button" className={`seg-btn${edgeFilter === 'all' ? ' on' : ''}`} onClick={() => setEdgeFilter('all')}>
-                    All links
-                  </button>
-                  <button type="button" className={`seg-btn${edgeFilter === 'yes' ? ' on' : ''}`} onClick={() => setEdgeFilter('yes')}>
-                    Yes (Supports)
-                  </button>
-                  <button type="button" className={`seg-btn${edgeFilter === 'no' ? ' on' : ''}`} onClick={() => setEdgeFilter('no')}>
-                    No (Gaps / Barriers)
-                  </button>
-                </div>
+                {mapMode === 'board' && (
+                  <div className="seg" role="tablist" aria-label="Filter mindmap connections">
+                    <button type="button" className={`seg-btn${edgeFilter === 'all' ? ' on' : ''}`} onClick={() => setEdgeFilter('all')}>
+                      All links
+                    </button>
+                    <button type="button" className={`seg-btn${edgeFilter === 'yes' ? ' on' : ''}`} onClick={() => setEdgeFilter('yes')}>
+                      Yes (Supports)
+                    </button>
+                    <button type="button" className={`seg-btn${edgeFilter === 'no' ? ' on' : ''}`} onClick={() => setEdgeFilter('no')}>
+                      No (Gaps / Barriers)
+                    </button>
+                  </div>
+                )}
                 <select
                   value={briefTargetSec}
                   onChange={(e) => setBriefTargetSec(e.target.value)}
@@ -320,6 +439,124 @@ export default function PlaygroundConceptView({
             </div>
           </div>
 
+          {mapMode === 'graph' ? (
+            <div className={`cmap-layout${inspectorOpen ? '' : ' solo'}`}>
+              <ObsidianGraphCanvas
+                mapData={mapData}
+                selectedNodeId={selectedNode?.id ?? null}
+                onSelectNode={(id) => setSelectedNodeId(id)}
+                onMoveNode={(id, x, y) => {
+                  const next = {
+                    ...mapData,
+                    nodes: mapData.nodes.map((n) => (n.id === id ? { ...n, x, y } : n)),
+                  };
+                  void saveMap(next);
+                }}
+                onAutoLayout={(nodes) => void saveMap({ ...mapData, nodes })}
+                onSyncSourcesAndThemes={() => void syncSourcesAndThemesIntoGraph()}
+                onAnalyzeGraph={() => void runGraphAnalysis()}
+                onSendBriefToDiscussion={(txt) => void sendAnalysisToDiscussion(txt)}
+                analysis={graphAnalysis}
+                busy={mapBusy}
+              />
+              {inspectorOpen && (
+                <aside className="card">
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                    <h2 style={{ marginBottom: 0 }}>Node inspector</h2>
+                    <button type="button" className="g sm" onClick={() => setInspectorOpen(false)} aria-label="Close inspector">
+                      ×
+                    </button>
+                  </div>
+                  {!selectedNode ? (
+                    <p className="tag">Select a node in the graph to edit, link, or inspect its source line.</p>
+                  ) : (
+                    <div>
+                      <div className="field">
+                        <label htmlFor="cn-g-label">Concept label</label>
+                        <input
+                          id="cn-g-label"
+                          type="text"
+                          value={selectedNode.label}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setMapData((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) => (n.id === selectedNode.id ? { ...n, label: val } : n)),
+                            }));
+                          }}
+                          onBlur={() => void saveMap(mapData)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="cn-g-sum">Notes</label>
+                        <textarea
+                          id="cn-g-sum"
+                          className="plain"
+                          value={selectedNode.summary}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setMapData((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) => (n.id === selectedNode.id ? { ...n, summary: val } : n)),
+                            }));
+                          }}
+                          onBlur={() => void saveMap(mapData)}
+                        />
+                      </div>
+                      <div className="card-subtle" style={{ marginBottom: 12 }}>
+                        <div className="subtle" style={{ fontWeight: 600, marginBottom: 6 }}>Connect node</div>
+                        <div className="row" style={{ marginBottom: 6 }}>
+                          <select
+                            value={connectPolarity}
+                            onChange={(e) => {
+                              const p = e.target.value as 'yes' | 'no' | 'neutral';
+                              setConnectPolarity(p);
+                              setConnectLabel(p === 'yes' ? 'Yes · supports' : p === 'no' ? 'No · contradicts' : 'relates to');
+                            }}
+                            aria-label="Connection type"
+                            style={{ minHeight: 36 }}
+                          >
+                            <option value="yes">Yes · supports</option>
+                            <option value="no">No · contradicts</option>
+                            <option value="neutral">Relates</option>
+                          </select>
+                          <select
+                            value={connectTarget}
+                            onChange={(e) => setConnectTarget(e.target.value)}
+                            aria-label="Target node"
+                            style={{ minHeight: 36 }}
+                          >
+                            <option value="">Choose target…</option>
+                            {mapData.nodes
+                              .filter((n) => n.id !== selectedNode.id)
+                              .map((n) => (
+                                <option key={n.id} value={n.id}>{n.label}</option>
+                              ))}
+                          </select>
+                        </div>
+                        <button type="button" className="g sm" onClick={addConnection}>Connect</button>
+                      </div>
+                      {selectedNode.file_id && selectedNode.line && (
+                        <button
+                          type="button"
+                          className="src"
+                          style={{ marginLeft: 0, marginBottom: 10 }}
+                          onClick={() => onOpenLine(selectedNode.file_id!, selectedNode.line!, selectedNode.summary || selectedNode.label)}
+                        >
+                          Inspect source: {selectedNode.filename} · L{selectedNode.line}
+                        </button>
+                      )}
+                      <div>
+                        <button type="button" className="g sm danger" onClick={deleteSelectedNode}>
+                          Delete node
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </aside>
+              )}
+            </div>
+          ) : (
           <div className={`cmap-layout${inspectorOpen ? '' : ' solo'}`}>
             <div
               className="cmap-canvas"
@@ -576,6 +813,7 @@ export default function PlaygroundConceptView({
               </aside>
             )}
           </div>
+          )}
         </div>
       ) : (
         <div className="split">

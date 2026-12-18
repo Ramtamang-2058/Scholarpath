@@ -1046,3 +1046,107 @@ def humanize_draft(
         "suggestions": suggestions,
         "polished_preview": polished,
     }
+
+
+def analyze_knowledge_graph(
+    title: str,
+    topic: str,
+    method: str,
+    cmap: dict,
+    files: list[dict],
+) -> dict:
+    """Analyze an Obsidian-style qualitative/conceptual knowledge graph via Athena."""
+    nodes = list((cmap or {}).get("nodes") or [])
+    edges = list((cmap or {}).get("edges") or [])
+    node_map = {n.get("id"): n for n in nodes if n.get("id")}
+
+    deg: dict[str, int] = {nid: 0 for nid in node_map}
+    yes_edges: list[dict] = []
+    no_edges: list[dict] = []
+    neutral_edges: list[dict] = []
+
+    for e in edges:
+        src = e.get("source")
+        tgt = e.get("target")
+        if src in deg:
+            deg[src] += 1
+        if tgt in deg:
+            deg[tgt] += 1
+        pol = e.get("polarity") or "neutral"
+        if pol == "yes":
+            yes_edges.append(e)
+        elif pol == "no":
+            no_edges.append(e)
+        else:
+            neutral_edges.append(e)
+
+    hubs = sorted(
+        [
+            {
+                "id": nid,
+                "label": node_map[nid].get("label", nid),
+                "role": node_map[nid].get("role", "concept"),
+                "degree": d,
+                "filename": node_map[nid].get("filename"),
+                "line": node_map[nid].get("line"),
+            }
+            for nid, d in deg.items()
+        ],
+        key=lambda x: x["degree"],
+        reverse=True,
+    )
+
+    orphans = [
+        node_map[nid].get("label", nid)
+        for nid, d in deg.items()
+        if d == 0
+    ]
+    ungrounded_concepts = [
+        node_map[nid].get("label", nid)
+        for nid in node_map
+        if node_map[nid].get("role") in {"concept", "gap"} and not any(
+            (e.get("source") == nid and node_map.get(e.get("target"), {}).get("file_id"))
+            or (e.get("target") == nid and node_map.get(e.get("source"), {}).get("file_id"))
+            for e in edges
+        )
+    ]
+
+    tensions = [
+        f"{node_map[e['source']].get('label', e['source'])} ↛ {node_map[e['target']].get('label', e['target'])} ({e.get('label', 'contradicts')})"
+        for e in no_edges
+        if e.get("source") in node_map and e.get("target") in node_map
+    ]
+
+    clusters = [
+        f"{node_map[e['source']].get('label', e['source'])} → {node_map[e['target']].get('label', e['target'])} ({e.get('label', 'supports')})"
+        for e in yes_edges[:6]
+        if e.get("source") in node_map and e.get("target") in node_map
+    ]
+
+    top_hubs_str = ", ".join(f"{h['label']} ({h['degree']} links)" for h in hubs[:3]) or "None yet"
+    summary_lines = [
+        f"Knowledge Graph Synthesis for \"{title}\" ({method}): {len(nodes)} nodes, {len(edges)} links ({len(yes_edges)} Yes, {len(no_edges)} No, {len(neutral_edges)} Relates) across {len(files)} active sources.",
+        f"• Central Hub Concepts: {top_hubs_str}",
+    ]
+    if clusters:
+        summary_lines.append("• Supporting Evidence Paths: " + "; ".join(clusters[:3]))
+    if tensions:
+        summary_lines.append("• Negative Cases / Tensions for Discussion: " + "; ".join(tensions[:3]))
+    if orphans:
+        summary_lines.append("• Isolated Nodes (connect or prune): " + ", ".join(orphans[:4]))
+    elif ungrounded_concepts:
+        summary_lines.append("• Concepts Needing Source Citations: " + ", ".join(ungrounded_concepts[:4]))
+
+    return {
+        "node_count": len(nodes),
+        "edge_count": len(edges),
+        "yes_count": len(yes_edges),
+        "no_count": len(no_edges),
+        "hubs": hubs[:5],
+        "orphans": orphans,
+        "ungrounded_concepts": ungrounded_concepts,
+        "tensions": tensions,
+        "supporting_paths": clusters,
+        "discussion_brief": "\n".join(summary_lines),
+        "note": f"Athena Graph Analyst evaluated {len(nodes)} nodes and {len(edges)} links ({topic[:60]}).",
+    }

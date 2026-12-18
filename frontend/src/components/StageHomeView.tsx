@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, ChevronRight, FileCheck2, GitBranch, PenLine, Plus } from 'lucide-react';
+import { BarChart3, BookOpen, ChevronRight, ClipboardList, FileCheck2, GitBranch, PenLine, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api/client';
 import { Badge } from './ui/badge';
@@ -80,8 +80,8 @@ export default function StageHomeView({
   const tools = [
     {
       id: 'playground',
-      title: 'Discussion & Mindmap',
-      desc: 'Sketch topic concepts and Yes/No source links',
+      title: 'Mindmap & Knowledge Graph',
+      desc: 'Obsidian-style graph, Yes/No evidence links & Athena analysis',
       meta: `${mapNodes} node${mapNodes === 1 ? '' : 's'}`,
       icon: GitBranch,
       onClick: () => onNavigate('playground'),
@@ -93,6 +93,14 @@ export default function StageHomeView({
       meta: `${activeFiles} source${activeFiles === 1 ? '' : 's'}`,
       icon: BookOpen,
       onClick: () => onNavigate('sources'),
+    },
+    {
+      id: 'surveys',
+      title: 'Surveys & Google Forms',
+      desc: 'Shareable questionnaires, Google Apps Script (.gs) & CSV sync',
+      meta: 'Data collection',
+      icon: ClipboardList,
+      onClick: () => onNavigate('surveys'),
     },
     ...(!isProposal
       ? [

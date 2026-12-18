@@ -1,8 +1,8 @@
-import { ChevronDown, Download, LogOut, Menu, X } from 'lucide-react';
+import { ChevronDown, ClipboardList, Download, LogOut, Menu, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import BrandLogo from '../components/BrandLogo';
-import DataAnalysisView from '../components/DataAnalysisView';
+import DataAnalysisView, { type DataLabTab } from '../components/DataAnalysisView';
 import FiguresView from '../components/FiguresView';
 import FormatSettingsView, { type SettingsTab } from '../components/FormatSettingsView';
 import OverviewPlanView from '../components/OverviewPlanView';
@@ -74,6 +74,7 @@ type ResolvedNav = {
   subKey?: string;
   playgroundTab?: PlaygroundTab;
   sourcesTab?: SourcesTab;
+  dataTab?: DataLabTab;
   reviewTab?: ReviewTab;
   settingsTab?: SettingsTab;
 };
@@ -99,7 +100,12 @@ function resolveNavTarget(rawView: string | null, rawSec?: string | null, rawTab
     const t: SourcesTab = rawTab === 'analysis' || rawTab === 'screen' || rawTab === 'files' ? rawTab : 'files';
     return { view: 'sources', sourcesTab: t };
   }
-  if (v === 'data') return { view: 'data' };
+  if (v === 'data') {
+    const t: DataLabTab = rawTab === 'graph' || rawTab === 'surveys' || rawTab === 'datasets' ? rawTab : 'datasets';
+    return { view: 'data', dataTab: t };
+  }
+  if (v === 'surveys') return { view: 'data', dataTab: 'surveys' };
+  if (v === 'graph') return { view: 'data', dataTab: 'graph' };
   if (v === 'analysis') return { view: 'sources', sourcesTab: 'analysis' };
   if (v === 'research') return { view: 'sources', sourcesTab: 'screen' };
   if (v === 'figures') return { view: 'figures' };
@@ -154,6 +160,7 @@ export default function WorkspacePage({
   const [subKey, setSubKey] = useState<string>(initialNav.subKey || 'a');
   const [playgroundTab, setPlaygroundTab] = useState<PlaygroundTab>(initialNav.playgroundTab || 'map');
   const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialNav.sourcesTab || 'files');
+  const [dataTab, setDataTab] = useState<DataLabTab>(initialNav.dataTab || 'datasets');
   const [reviewTab, setReviewTab] = useState<ReviewTab>(initialNav.reviewTab || 'audit');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(initialNav.settingsTab || 'template');
 
@@ -298,12 +305,13 @@ export default function WorkspacePage({
       url.searchParams.delete('sec');
       if (view === 'playground') url.searchParams.set('tab', playgroundTab);
       else if (view === 'sources') url.searchParams.set('tab', sourcesTab);
+      else if (view === 'data') url.searchParams.set('tab', dataTab);
       else if (view === 'review') url.searchParams.set('tab', reviewTab);
       else if (view === 'settings') url.searchParams.set('tab', settingsTab);
       else url.searchParams.delete('tab');
     }
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [project.id, view, secKey, subKey, activeSection, playgroundTab, sourcesTab, reviewTab, settingsTab]);
+  }, [project.id, view, secKey, subKey, activeSection, playgroundTab, sourcesTab, dataTab, reviewTab, settingsTab]);
 
   const saveSectionNow = useCallback(
     async (key: string) => {
@@ -414,6 +422,7 @@ export default function WorkspacePage({
       setView(target.view);
       if (target.playgroundTab) setPlaygroundTab(target.playgroundTab);
       if (target.sourcesTab) setSourcesTab(target.sourcesTab);
+      if (target.dataTab) setDataTab(target.dataTab);
       if (target.reviewTab) setReviewTab(target.reviewTab);
       if (target.settingsTab) setSettingsTab(target.settingsTab);
       if (target.secKey) {
@@ -570,7 +579,7 @@ export default function WorkspacePage({
         </button>
         <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} onClick={() => navigateTo('playground')}>
           <SideIcon name="playground" />
-          <span className="nb-label">Mindmap &amp; Discuss</span>
+          <span className="nb-label">Mindmap &amp; Graph</span>
           {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
             <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
           )}
@@ -580,8 +589,12 @@ export default function WorkspacePage({
           <span className="nb-label">Sources</span>
           {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
         </button>
+        <button type="button" className={`nb${view === 'data' && dataTab === 'surveys' ? ' on' : ''}`} onClick={() => navigateTo('surveys')}>
+          <ClipboardList className="size-4 shrink-0 opacity-85" aria-hidden="true" />
+          <span className="nb-label">Surveys &amp; Forms</span>
+        </button>
         {!isProposal && (
-          <button type="button" className={`nb${view === 'data' ? ' on' : ''}`} onClick={() => navigateTo('data')}>
+          <button type="button" className={`nb${view === 'data' && dataTab !== 'surveys' ? ' on' : ''}`} onClick={() => navigateTo('data')}>
             <SideIcon name="data" />
             <span className="nb-label">Data &amp; Analysis</span>
           </button>
@@ -777,6 +790,8 @@ export default function WorkspacePage({
         {view === 'data' && (
           <DataAnalysisView
             detail={detail}
+            tab={dataTab}
+            setTab={setDataTab}
             onReload={load}
             onOpenLine={openSourceLine}
             onNavigate={(v, s) => {

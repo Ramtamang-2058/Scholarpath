@@ -118,5 +118,38 @@ class ScreeningDecisionIn(BaseModel):
 class FileAnalysisUpdate(BaseModel):
     agree: str | None = None  # agree | disagree | null
     notes: str | None = None
+
+
+class SurveyQuestionIn(BaseModel):
+    id: str
+    type: str = "short_text"  # short_text | paragraph | multiple_choice | checkboxes | likert_scale
+    title: str
+    description: str = ""
+    required: bool = False
+    options: list[str] = Field(default_factory=list)
+    scale_min: int = 1
+    scale_max: int = 5
+    scale_low_label: str = "Strongly disagree"
+    scale_high_label: str = "Strongly agree"
+
+
+class SurveyCreate(BaseModel):
+    title: str
+    description: str = ""
+    questions: list[SurveyQuestionIn] = Field(default_factory=list)
+    generate_with_athena: bool = False
+    is_open: bool = True
+
+
+class SurveyUpdate(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    questions: list[SurveyQuestionIn] | None = None
+    is_open: bool | None = None
+
+
+class SurveyResponseIn(BaseModel):
+    respondent_label: str = "Anonymous"
+    answers: dict = Field(default_factory=dict)
     stance: str | None = None
     section_hint: str | None = None

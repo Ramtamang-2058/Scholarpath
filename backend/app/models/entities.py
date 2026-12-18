@@ -52,6 +52,7 @@ class Project(Base):
     figures: Mapped[list["Figure"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     references: Mapped[list["Reference"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     screening_items: Mapped[list["ScreeningItem"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    surveys: Mapped[list["Survey"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
 
 class Section(Base):
@@ -207,3 +208,34 @@ class ActivityLog(Base):
     detail_json: Mapped[str] = mapped_column(Text, default="{}")
     port: Mapped[int] = mapped_column(Integer, default=8000)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+
+
+class Survey(Base):
+    __tablename__ = "surveys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    share_token: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    questions_json: Mapped[str] = mapped_column(Text, default="[]")
+    is_open: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    project: Mapped[Project] = relationship(back_populates="surveys")
+    responses: Mapped[list["SurveyResponse"]] = relationship(
+        back_populates="survey", cascade="all, delete-orphan", order_by="SurveyResponse.id.desc()"
+    )
+
+
+class SurveyResponse(Base):
+    __tablename__ = "survey_responses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    survey_id: Mapped[int] = mapped_column(ForeignKey("surveys.id"), index=True)
+    respondent_label: Mapped[str] = mapped_column(String(120), default="Anonymous")
+    answers_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    survey: Mapped[Survey] = relationship(back_populates="responses")

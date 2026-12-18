@@ -9,12 +9,16 @@ import type {
   Figure,
   HumanizeAllResponse,
   HumanizeResponse,
+  KnowledgeGraphAnalysis,
   Project,
   ProjectDetail,
+  PublicSurvey,
   Reference,
   ScreeningItem,
   SectionState,
   SourceFile,
+  Survey,
+  SurveyQuestion,
   User,
 } from '../lib/types';
 
@@ -170,6 +174,32 @@ export const api = {
     req<Project>(`/projects/${id}/promote`, { method: 'POST', body: JSON.stringify({ target_doc_type }) }),
   generateConceptMap: (id: number) =>
     req<ConceptMapData>(`/projects/${id}/concept-map/generate`, { method: 'POST' }),
+  analyzeKnowledgeGraph: (id: number) =>
+    req<KnowledgeGraphAnalysis>(`/projects/${id}/concept-map/analyze`, { method: 'POST' }),
+  listSurveys: (id: number) =>
+    req<Survey[]>(`/projects/${id}/surveys`),
+  createSurvey: (
+    id: number,
+    body: { title: string; description?: string; questions?: SurveyQuestion[]; generate_with_athena?: boolean; is_open?: boolean },
+  ) => req<Survey>(`/projects/${id}/surveys`, { method: 'POST', body: JSON.stringify(body) }),
+  updateSurvey: (
+    id: number,
+    surveyId: number,
+    body: { title?: string; description?: string; questions?: SurveyQuestion[]; is_open?: boolean },
+  ) => req<Survey>(`/projects/${id}/surveys/${surveyId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteSurvey: (id: number, surveyId: number) =>
+    req<{ ok: boolean }>(`/projects/${id}/surveys/${surveyId}`, { method: 'DELETE' }),
+  getSurveyAppsScript: (id: number, surveyId: number) =>
+    req<{ filename: string; script: string }>(`/projects/${id}/surveys/${surveyId}/apps-script`),
+  syncSurveyToDataLab: (id: number, surveyId: number) =>
+    req<{ file: SourceFile; analysis: DataAnalysisResult }>(`/projects/${id}/surveys/${surveyId}/sync-to-data-lab`, { method: 'POST' }),
+  getPublicSurvey: (token: string) =>
+    req<PublicSurvey>(`/public/surveys/${encodeURIComponent(token)}`),
+  submitPublicSurvey: (token: string, body: { respondent_label: string; answers: Record<string, string | number | string[]> }) =>
+    req<{ ok: boolean; id: number; created_at: string }>(`/public/surveys/${encodeURIComponent(token)}/responses`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   humanizeDraft: (id: number, body: { text: string; section_key?: string; tone?: string }) =>
     req<HumanizeResponse>(`/projects/${id}/ai/humanize`, { method: 'POST', body: JSON.stringify(body) }),
   uploadUniversityTemplate: async (id: number, file: File) => {

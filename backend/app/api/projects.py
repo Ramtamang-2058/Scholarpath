@@ -1,6 +1,7 @@
 import contextlib
 import json
 import re
+import secrets
 import time
 from pathlib import Path
 from typing import Annotated
@@ -20,6 +21,8 @@ from app.models.entities import (
     Section,
     SectionState,
     SourceFile,
+    Survey,
+    SurveyResponse,
     User,
     Version,
 )
@@ -39,6 +42,8 @@ from app.schemas.project import (
     ScreeningDecisionIn,
     SectionStateUpdate,
     SectionUpsert,
+    SurveyCreate,
+    SurveyUpdate,
     VersionCreate,
 )
 from app.services.agents import (
@@ -48,6 +53,7 @@ from app.services.agents import (
 )
 from app.services.control_state import log_activity
 from app.services.ai import (
+    analyze_knowledge_graph,
     analyze_paper,
     audit_manuscript,
     build_keyword_sets,
@@ -73,6 +79,11 @@ from app.services.exporter import (
     export_markdown_doc,
 )
 from app.services.parser import extract_file_lines, infer_section_hint
+from app.services.surveys import (
+    generate_google_apps_script,
+    generate_starter_questions,
+    responses_to_csv_bytes,
+)
 from app.services.template_parser import parse_university_template
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -1686,3 +1697,187 @@ def run_humanize_all(
         project=_project_out(project),
         sections=[{"key": s.key, "title": s.title, "text_plain": s.text_plain, "word_count": s.word_count} for s in sections],
     )
+
+
+@router.post("/{project_id}/concept-map/analyze")
+def analyze_project_knowledge_graph(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Analyze the Obsidian-style concept/knowledge graph with Athena."""
+    project = _owned_project(project_id, db, user)
+    cmap = _loads(project.concept_map_json, {"nodes": [], "edges": []})
+    files = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.status == "active").all()
+    return analyze_knowledge_graph(
+        title=project.title,
+        topic=project.topic,
+        method=project.method,
+        cmap=cmap,
+        files=[_file_out(f) for f in files],
+    )
+
+
+def _survey_out(s: Survey) -> dict:
+    questions = _loads(s.questions_json, [])
+    responses = [
+        {
+            "id": r.id,
+            "respondent_label": r.respondent_label or "Anonymous",
+            "answers": _loads(r.answers_json, {}),
+            "created_at": r.created_at.isoformat() if r.created_at else "",
+        }
+        for r in (s.responses or [])
+    ]
+    return {
+        "id": s.id,
+        "project_id": s.project_id,
+        "share_token": s.share_token,
+        "title": s.title,
+        "description": s.description,
+        "is_open": bool(s.is_open),
+        "questions": questions,
+        "response_count": len(responses),
+        "responses": responses,
+        "created_at": s.created_at.isoformat() if s.created_at else "",
+        "updated_at": s.updated_at.isoformat() if s.updated_at else "",
+    }
+
+
+@router.get("/{project_id}/surveys")
+def list_surveys(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    _owned_project(project_id, db, user)
+    rows = db.query(Survey).filter(Survey.project_id == project_id).order_by(Survey.id.desc()).all()
+    return [_survey_out(s) for s in rows]
+
+
+@router.post("/{project_id}/surveys")
+def create_survey(
+    project_id: int,
+    payload: SurveyCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _owned_project(project_id, db, user)
+    questions = [q.model_dump() for q in payload.questions]
+    if payload.generate_with_athena or not questions:
+        questions = generate_starter_questions(project.title, project.topic, project.method)
+    row = Survey(
+        project_id=project_id,
+        share_token=secrets.token_urlsafe(9),
+        title=(payload.title or f"{project.title} — Survey").strip()[:255],
+        description=payload.description.strip(),
+        questions_json=json.dumps(questions),
+        is_open=payload.is_open,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _survey_out(row)
+
+
+@router.patch("/{project_id}/surveys/{survey_id}")
+def update_survey(
+    project_id: int,
+    survey_id: int,
+    payload: SurveyUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _owned_project(project_id, db, user)
+    row = db.query(Survey).filter(Survey.project_id == project_id, Survey.id == survey_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Survey not found")
+    if payload.title is not None:
+        row.title = payload.title.strip()[:255] or row.title
+    if payload.description is not None:
+        row.description = payload.description.strip()
+    if payload.questions is not None:
+        row.questions_json = json.dumps([q.model_dump() for q in payload.questions])
+    if payload.is_open is not None:
+        row.is_open = payload.is_open
+    db.commit()
+    db.refresh(row)
+    return _survey_out(row)
+
+
+@router.delete("/{project_id}/surveys/{survey_id}")
+def delete_survey(
+    project_id: int,
+    survey_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _owned_project(project_id, db, user)
+    row = db.query(Survey).filter(Survey.project_id == project_id, Survey.id == survey_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Survey not found")
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{project_id}/surveys/{survey_id}/apps-script")
+def get_survey_apps_script(
+    project_id: int,
+    survey_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _owned_project(project_id, db, user)
+    row = db.query(Survey).filter(Survey.project_id == project_id, Survey.id == survey_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Survey not found")
+    questions = _loads(row.questions_json, [])
+    script = generate_google_apps_script(row.title, row.description, questions)
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", row.title.strip()).strip("_") or "paperwise_survey"
+    return {"filename": f"{safe_name}_google_form.gs", "script": script}
+
+
+@router.post("/{project_id}/surveys/{survey_id}/sync-to-data-lab")
+def sync_survey_to_data_lab(
+    project_id: int,
+    survey_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export survey responses as CSV into Findings and run zero-token Data Lab stats."""
+    _owned_project(project_id, db, user)
+    row = db.query(Survey).filter(Survey.project_id == project_id, Survey.id == survey_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Survey not found")
+    out = _survey_out(row)
+    if out["response_count"] == 0:
+        raise HTTPException(status_code=400, detail="Collect at least 1 survey response before analyzing in Data Lab")
+
+    filename, csv_bytes = responses_to_csv_bytes(out["title"], out["questions"], out["responses"])
+    root = Path(settings.upload_dir) / str(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    dest = root / f"{int(time.time() * 1000)}_{filename}"
+    dest.write_bytes(csv_bytes)
+
+    result = analyze_tabular_bytes(filename, csv_bytes)
+    lines = [result["compact_summary"]] + [
+        f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in result["summary_table"]["rows"]
+    ]
+    analysis = {
+        "stance": "Dataset",
+        "stance_reason": result["compact_summary"],
+        "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+        "data_summary": result,
+    }
+    sf = SourceFile(
+        project_id=project_id,
+        filename=filename,
+        storage_path=str(dest),
+        mime="text/csv",
+        section_hint="Findings",
+        status="active",
+        extracted_text="\n".join(lines),
+        lines_json=json.dumps(lines),
+        analysis_json=json.dumps(analysis),
+    )
+    db.add(sf)
+    db.commit()
+    db.refresh(sf)
+    return {"file": _file_out(sf), "analysis": result}

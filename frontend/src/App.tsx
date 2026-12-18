@@ -5,6 +5,7 @@ import { applyThemeMode } from './lib/docEngine';
 import type { Project, User } from './lib/types';
 import AuthPage from './pages/AuthPage';
 import ProjectsPage from './pages/ProjectsPage';
+import PublicSurveyPage from './pages/PublicSurveyPage';
 import WorkspacePage from './pages/WorkspacePage';
 
 function clearProjectUrlParams() {
@@ -34,13 +35,19 @@ async function resolveProjectFromUrl(): Promise<Project | null> {
 }
 
 export default function App() {
-  const hasProjectInUrl = new URLSearchParams(window.location.search).has('project');
+  const searchParams = new URLSearchParams(window.location.search);
+  const querySurvey = searchParams.get('survey');
+  const pathMatch = /^\/survey\/([^/]+)\/?$/.exec(window.location.pathname);
+  const publicSurveyToken = (querySurvey || pathMatch?.[1] || '').trim();
+
+  const hasProjectInUrl = searchParams.has('project');
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => Boolean(getToken()));
+  const [loading, setLoading] = useState<boolean>(() => Boolean(getToken()) && !publicSurveyToken);
   const [project, setProject] = useState<Project | null>(null);
 
   useEffect(() => {
     applyThemeMode(localStorage.getItem('pw_theme') || 'auto');
+    if (publicSurveyToken) return;
     const t = getToken();
     if (!t) return;
     let active = true;
@@ -62,7 +69,11 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [publicSurveyToken]);
+
+  if (publicSurveyToken) {
+    return <PublicSurveyPage shareToken={publicSurveyToken} />;
+  }
 
   if (loading) {
     return hasProjectInUrl ? <WorkspaceSkeleton /> : <ProjectsSkeleton />;

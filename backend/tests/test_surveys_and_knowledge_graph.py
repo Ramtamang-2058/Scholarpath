@@ -1,0 +1,93 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def _auth_headers(client: TestClient, email: str) -> dict[str, str]:
+    r = client.post(
+        "/api/auth/register",
+        json={"email": email, "name": "Dr. Survey Lead", "password": "securepassword123"},
+    )
+    if r.status_code == 400:
+        r = client.post("/api/auth/login", json={"email": email, "password": "securepassword123"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def test_survey_public_collection_apps_script_sync_and_graph_analysis():
+    client = TestClient(app)
+    headers = _auth_headers(client, "survey.lead@paperwise.edu")
+
+    proj = client.post(
+        "/api/projects",
+        headers=headers,
+        json={
+            "title": "Hybrid Seminar Motivation Study",
+            "topic": "How structured peer feedback affects student engagement in hybrid seminars.",
+            "doc_type": "thesis",
+            "method": "mixed",
+        },
+    ).json()
+    pid = proj["id"]
+
+    # 1. Create Athena-generated survey
+    created = client.post(
+        f"/api/projects/{pid}/surveys",
+        headers=headers,
+        json={
+            "title": "Student Motivation Survey",
+            "description": "Anonymous 2-minute questionnaire for seminar participants.",
+            "generate_with_athena": True,
+        },
+    )
+    assert created.status_code == 200, created.text
+    survey = created.json()
+    sid = survey["id"]
+    token = survey["share_token"]
+    assert len(survey["questions"]) >= 4
+
+    # 2. Generate Google Apps Script (.gs)
+    gs = client.get(f"/api/projects/{pid}/surveys/{sid}/apps-script", headers=headers)
+    assert gs.status_code == 200, gs.text
+    script = gs.json()["script"]
+    assert "FormApp.create" in script
+    assert "addScaleItem" in script
+    assert "addMultipleChoiceItem" in script
+    assert "setDestination" in script
+
+    # 3. Public shareable survey view & submission WITHOUT auth headers
+    pub_get = client.get(f"/api/public/surveys/{token}")
+    assert pub_get.status_code == 200, pub_get.text
+    assert pub_get.json()["title"] == "Student Motivation Survey"
+
+    pub_post = client.post(
+        f"/api/public/surveys/{token}/responses",
+        json={
+            "respondent_label": "Participant 01",
+            "answers": {
+                "q_role": "Student / Participant",
+                "q_clarity": 4,
+                "q_motivation": 5,
+                "q_barriers": ["Time management & daily schedule"],
+                "q_reflection": "Weekly peer check-ins kept me accountable.",
+            },
+        },
+    )
+    assert pub_post.status_code == 200, pub_post.text
+    assert pub_post.json()["ok"] is True
+
+    # 4. Sync collected responses straight into Data Lab
+    synced = client.post(f"/api/projects/{pid}/surveys/{sid}/sync-to-data-lab", headers=headers)
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["analysis"]["kind"] == "tabular"
+    assert synced.json()["analysis"]["row_count"] == 1
+
+    # 5. Generate concept map & run Athena Knowledge Graph analysis
+    cmap = client.post(f"/api/projects/{pid}/concept-map/generate", headers=headers)
+    assert cmap.status_code == 200, cmap.text
+    analysis = client.post(f"/api/projects/{pid}/concept-map/analyze", headers=headers)
+    assert analysis.status_code == 200, analysis.text
+    adata = analysis.json()
+    assert adata["node_count"] >= 5
+    assert adata["edge_count"] >= 4
+    assert "Central Hub Concepts" in adata["discussion_brief"]
