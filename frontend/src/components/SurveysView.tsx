@@ -60,11 +60,13 @@ export default function SurveysView({
   detail,
   onReload,
   onSyncedToDataLab,
+  onNavigate,
   toast,
 }: {
   detail: ProjectDetail;
   onReload: () => Promise<void>;
   onSyncedToDataLab?: (analysis: DataAnalysisResult, fileId: number) => void;
+  onNavigate?: (view: string) => void;
   toast: (msg: string) => void;
 }) {
   const { project } = detail;
@@ -324,6 +326,21 @@ export default function SurveysView({
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="top">
+        <div>
+          <h1>Surveys &amp; Forms</h1>
+          <p className="hint" style={{ marginBottom: 0 }}>
+            Design shareable questionnaires, export Google Apps Script (.gs), and send collected response results to Data &amp; Analysis Lab.
+          </p>
+        </div>
+        {onNavigate && detail.project.doc_type !== 'proposal' && (
+          <Button variant="outline" size="sm" onClick={() => onNavigate('data')}>
+            <BarChart3 className="size-3.5" aria-hidden="true" />
+            Data &amp; Analysis →
+          </Button>
+        )}
+      </div>
+
       {/* Header Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">

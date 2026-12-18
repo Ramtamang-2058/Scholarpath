@@ -1,41 +1,49 @@
-import { BarChart3, Copy, GitBranch, Lock, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { BarChart3, ClipboardList, Copy, GitBranch, Lock, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { ConceptEdge, ConceptNode, DataAnalysisResult, ProjectDetail } from '../lib/types';
-import SurveysView from './SurveysView';
+import type { ConceptEdge, ConceptNode, DataAnalysisResult, ProjectDetail, Survey } from '../lib/types';
 import { Badge } from './ui/badge';
 import { Empty } from './ui/empty';
 
-export type DataLabTab = 'datasets' | 'surveys';
-
 export default function DataAnalysisView({
   detail,
-  tab = 'datasets',
-  setTab,
+  initialResult = null,
   onReload,
   onOpenLine,
   onNavigate,
   toast,
 }: {
   detail: ProjectDetail;
-  tab?: DataLabTab;
-  setTab?: (t: DataLabTab) => void;
+  initialResult?: { fileId: number; analysis: DataAnalysisResult } | null;
   onReload: () => Promise<void>;
   onOpenLine: (fileId: number, line: number | null, pointText: string) => void;
   onNavigate: (view: string, secKey?: string) => void;
   toast: (msg: string) => void;
 }) {
   const { project } = detail;
-  const [localTab, setLocalTab] = useState<DataLabTab>(tab);
-  const activeTab = setTab ? tab : localTab;
-  const changeTab = setTab || setLocalTab;
 
   const [busy, setBusy] = useState(false);
-  const [latest, setLatest] = useState<DataAnalysisResult | null>(null);
-  const [activeFileId, setActiveFileId] = useState<number | null>(null);
+  const [latest, setLatest] = useState<DataAnalysisResult | null>(initialResult?.analysis ?? null);
+  const [activeFileId, setActiveFileId] = useState<number | null>(initialResult?.fileId ?? null);
+  const [surveys, setSurveys] = useState<Survey[]>([]);
   const [formulaExpr, setFormulaExpr] = useState('');
   const [formulaRes, setFormulaRes] = useState<{ expression: string; result: number } | null>(null);
   const [formulaErr, setFormulaErr] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listSurveys(project.id)
+      .then((list) => {
+        if (active) setSurveys(list);
+      })
+      .catch(() => {
+        if (active) setSurveys([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project.id]);
 
   const findingsFiles = detail.files.filter(
     (f) => f.status === 'active' && f.section_hint.toLowerCase().includes('finding'),
@@ -193,30 +201,14 @@ export default function DataAnalysisView({
         <div>
           <h1>Data &amp; Analysis Lab</h1>
           <p className="hint" style={{ marginBottom: 0 }}>
-            Collect survey data or import read-only datasets, create editable working copies safely, and compute stats or PNG charts locally.
+            Analyze read-only datasets &amp; survey response results, branch editable working copies safely, and compute Excel/SPSS stats or PNG charts locally.
           </p>
         </div>
         <div className="row">
-          <div className="seg" role="tablist" aria-label="Data Lab modes">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'datasets'}
-              className={`seg-btn${activeTab === 'datasets' ? ' on' : ''}`}
-              onClick={() => changeTab('datasets')}
-            >
-              Datasets &amp; Stats
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'surveys'}
-              className={`seg-btn${activeTab === 'surveys' ? ' on' : ''}`}
-              onClick={() => changeTab('surveys')}
-            >
-              Surveys &amp; Forms
-            </button>
-          </div>
+          <button type="button" className="g sm" onClick={() => onNavigate('surveys')}>
+            <ClipboardList className="size-3.5" aria-hidden="true" />
+            Surveys &amp; Forms →
+          </button>
           <button type="button" className="g sm" onClick={() => onNavigate('playground')}>
             <GitBranch className="size-3.5" aria-hidden="true" />
             Knowledge Graph →
@@ -224,22 +216,10 @@ export default function DataAnalysisView({
         </div>
       </div>
 
-      {activeTab === 'surveys' ? (
-        <SurveysView
-          detail={detail}
-          onReload={onReload}
-          onSyncedToDataLab={(analysis, fid) => {
-            setLatest(analysis);
-            setActiveFileId(fid);
-            changeTab('datasets');
-          }}
-          toast={toast}
-        />
-      ) : (
-        <div>
+      <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
             <span className="subtle">
-              Uploaded originals &amp; synced survey sheets stay read-only; duplicate any row for a working copy.
+              Uploaded originals &amp; synced survey response sheets stay read-only; duplicate any row for a working copy.
             </span>
             <label className="b sm" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
               {busy ? 'Analyzing…' : '+ Upload read-only dataset / transcript'}
@@ -256,6 +236,40 @@ export default function DataAnalysisView({
               />
             </label>
           </div>
+
+          {surveys.length > 0 && (
+            <div className="card-subtle" style={{ marginBottom: 16 }}>
+              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                <strong style={{ fontSize: 13.5 }}>Survey Response Results (Live Read-Only Snapshots)</strong>
+                <span className="subtle">Pulls collected participant responses only (edit forms in Surveys &amp; Forms)</span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {surveys.map((sv) => {
+                  const existingSnap = findingsFiles.find(
+                    (f) => ((f.analysis || {}) as Record<string, unknown>).survey_id === sv.id,
+                  );
+                  return (
+                    <div key={sv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium">{sv.title}</span>
+                        <Badge className="tabular-nums">{sv.response_count} responses</Badge>
+                        {existingSnap && <Badge variant="soft">Snapshot linked</Badge>}
+                      </div>
+                      <button
+                        type="button"
+                        className="g sm"
+                        disabled={busy || sv.response_count === 0}
+                        onClick={() => void refreshSurveySnapshot(sv.id)}
+                      >
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                        {existingSnap ? 'Refresh response results' : 'Import response results'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {latest && (
             <div className="card" style={{ marginBottom: 20 }}>
@@ -477,7 +491,6 @@ export default function DataAnalysisView({
             </div>
           )}
         </div>
-      )}
     </div>
   );
 }

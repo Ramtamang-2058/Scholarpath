@@ -1,25 +1,25 @@
-# Knowledge Graph & Data Lab (`Datasets & Stats` + `Surveys & Forms`)
+# Knowledge Graph, Surveys & Forms, and Data Lab
 
-Design specification connecting qualitative meaning-making (**Knowledge Graph**) with quantitative collection and non-destructive dataset exploration (**Data & Analysis Lab**) inside Paperwise without duplicating features.
+Design specification separating **Knowledge Graph** (qualitative meaning-making), **Surveys & Forms** (questionnaire design & data collection), and **Data & Analysis Lab** (analysis of uploaded datasets & imported survey response results) inside Paperwise without duplicating features.
 
 ---
 
-## 1. Non-Duplicated Architecture: One Knowledge Graph + Focused Data Lab
+## 1. Non-Duplicated Room Separation
 
-Rather than duplicating a second Knowledge Graph tab inside **Data & Analysis Lab**, Paperwise maintains **one unified `Knowledge Graph` room** (`Obsidian Graph` | `Domain Sunburst` | `Card Board` | `Idea Scratchpad`) and keeps **Data & Analysis Lab** focused on tabular datasets, statistics, and surveys—linked together by one-click shortcuts (`Knowledge Graph →` and `Send to Knowledge Graph →`).
-
-1. **Knowledge Graph room** (`?view=playground`):
+1. **Knowledge Graph** (`?view=playground`):
    - **Obsidian Graph**, **Domain Sunburst**, **Card Board**, and **Idea Scratchpad** in a single calm room with Athena whole-graph analysis.
    - Qualitative theme co-occurrence links discovered in **Data & Analysis Lab** can be pushed directly into the Knowledge Graph with 1 click (`Send to Knowledge Graph →`).
-2. **Data & Analysis Lab** (`?view=data`):
-   - **Datasets & Stats**: Read-only originals (`Upload`), read-only live survey snapshots (`Refresh from survey` updates in place when responses grow), and explicit editable **working copies** (`Duplicate working copy`), plus Excel/SPSS formulas, Pearson `r` correlations, and PNG charts.
-   - **Surveys & Forms**: Visual form designer, shareable public collection link (`/survey/:token`), 1-click Google Apps Script (`.gs`) export, and live snapshot sync back to **Datasets & Stats**.
+2. **Surveys & Forms** (`?view=surveys`):
+   - Visual form designer, shareable public collection link (`/survey/:token`), live response preview, 1-click Google Apps Script (`.gs`) export, and `Sync live snapshot → Data Lab`.
+3. **Data & Analysis Lab** (`?view=data` — strictly for analysis, no form builder):
+   - **Read-only originals & live survey response results**: Upload datasets/transcripts or import/refresh **survey response results** (`Import response results` / `Refresh response results`) as read-only snapshots.
+   - **Editable working copies**: Explicitly branch any read-only file (`Duplicate working copy`) before editing, running Excel/SPSS formulas, Pearson `r` correlations, and PNG charts.
 
-| Room / Tab | Primary Audience | Core Capabilities | Output to Manuscript |
+| Room | Primary Audience | Core Capabilities | Output to Manuscript |
 | :--- | :--- | :--- | :--- |
 | **Knowledge Graph** (`?view=playground`) | Qualitative / Mixed | Obsidian Graph, Domain Sunburst, Card Board, Scratchpad + Athena whole-graph analysis | Exports theme-by-theme evidence digest directly into `Findings` & `Discussion` |
-| **Data Lab → Datasets & Stats** | Quantitative / Mixed | Read-only originals & live survey snapshots + editable working copies, formulas, Pearson `r`, PNG charts | Saves tables/charts to `Figures`; pushes qualitative links to **Knowledge Graph** |
-| **Data Lab → Surveys & Forms** | Quantitative / Mixed | Shareable public form + Athena objective alignment + 1-click Google Apps Script (`.gs`) export | Saves instrument table to `Methods` / `Appendix`; syncs live read-only snapshot to **Datasets & Stats** |
+| **Surveys & Forms** (`?view=surveys`) | Quantitative / Mixed | Shareable public form + Athena objective alignment + 1-click Google Apps Script (`.gs`) export | Saves instrument table to `Methods` / `Appendix`; sends response results to **Data Lab** |
+| **Data & Analysis Lab** (`?view=data`) | Quantitative / Mixed | Read-only datasets & survey response results + editable working copies, formulas, Pearson `r`, PNG charts | Saves tables/charts to `Figures`; pushes qualitative links to **Knowledge Graph** |
 
 ---
 

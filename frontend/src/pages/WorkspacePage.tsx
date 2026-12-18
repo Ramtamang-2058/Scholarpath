@@ -2,7 +2,7 @@ import { ChevronDown, ClipboardList, Download, LogOut, Menu, PanelLeftClose, Pan
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import BrandLogo from '../components/BrandLogo';
-import DataAnalysisView, { type DataLabTab } from '../components/DataAnalysisView';
+import DataAnalysisView from '../components/DataAnalysisView';
 import FiguresView from '../components/FiguresView';
 import FormatSettingsView, { type SettingsTab } from '../components/FormatSettingsView';
 import OverviewPlanView from '../components/OverviewPlanView';
@@ -12,6 +12,7 @@ import ReviewExportView, { type ReviewTab } from '../components/ReviewExportView
 import SourceDrawer, { type DrawerData } from '../components/SourceDrawer';
 import SourcesHubView, { type SourcesTab } from '../components/SourcesHubView';
 import StageHomeView from '../components/StageHomeView';
+import SurveysView from '../components/SurveysView';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
@@ -25,7 +26,7 @@ import { ErrorState } from '../components/ui/error-state';
 import { WorkspaceSkeleton } from '../components/ui/page-skeletons';
 import WriteView from '../components/WriteView';
 import { applyThemeAndTemplate, getSectionsForProject, wordCount } from '../lib/docEngine';
-import type { Project, ProjectDetail, User } from '../lib/types';
+import type { DataAnalysisResult, Project, ProjectDetail, User } from '../lib/types';
 
 function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' | 'data' | 'figures' | 'refs' | 'review' | 'settings' | 'logout' | 'menu' | 'hide' }) {
   const common = {
@@ -69,12 +70,11 @@ function SideIcon({ name }: { name: 'back' | 'plan' | 'playground' | 'sources' |
 }
 
 type ResolvedNav = {
-  view: 'home' | 'plan' | 'playground' | 'sources' | 'data' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
+  view: 'home' | 'plan' | 'playground' | 'sources' | 'surveys' | 'data' | 'write' | 'figures' | 'refs' | 'review' | 'settings';
   secKey?: string;
   subKey?: string;
   playgroundTab?: PlaygroundTab;
   sourcesTab?: SourcesTab;
-  dataTab?: DataLabTab;
   reviewTab?: ReviewTab;
   settingsTab?: SettingsTab;
 };
@@ -101,10 +101,10 @@ function resolveNavTarget(rawView: string | null, rawSec?: string | null, rawTab
     return { view: 'sources', sourcesTab: t };
   }
   if (v === 'data') {
-    const t: DataLabTab = rawTab === 'surveys' || rawTab === 'datasets' ? rawTab : 'datasets';
-    return { view: 'data', dataTab: t };
+    if (rawTab === 'surveys') return { view: 'surveys' };
+    return { view: 'data' };
   }
-  if (v === 'surveys') return { view: 'data', dataTab: 'surveys' };
+  if (v === 'surveys') return { view: 'surveys' };
   if (v === 'graph') return { view: 'playground', playgroundTab: 'map' };
   if (v === 'analysis') return { view: 'sources', sourcesTab: 'analysis' };
   if (v === 'research') return { view: 'sources', sourcesTab: 'screen' };
@@ -160,9 +160,9 @@ export default function WorkspacePage({
   const [subKey, setSubKey] = useState<string>(initialNav.subKey || 'a');
   const [playgroundTab, setPlaygroundTab] = useState<PlaygroundTab>(initialNav.playgroundTab || 'map');
   const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialNav.sourcesTab || 'files');
-  const [dataTab, setDataTab] = useState<DataLabTab>(initialNav.dataTab || 'datasets');
   const [reviewTab, setReviewTab] = useState<ReviewTab>(initialNav.reviewTab || 'audit');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(initialNav.settingsTab || 'template');
+  const [syncedDataResult, setSyncedDataResult] = useState<{ fileId: number; analysis: DataAnalysisResult } | null>(null);
 
   const [textMap, setTextMap] = useState<Record<string, string>>({});
   const [saveStatus, setSaveStatus] = useState('Saved');
@@ -306,13 +306,12 @@ export default function WorkspacePage({
       url.searchParams.delete('sec');
       if (view === 'playground') url.searchParams.set('tab', playgroundTab);
       else if (view === 'sources') url.searchParams.set('tab', sourcesTab);
-      else if (view === 'data') url.searchParams.set('tab', dataTab);
       else if (view === 'review') url.searchParams.set('tab', reviewTab);
       else if (view === 'settings') url.searchParams.set('tab', settingsTab);
       else url.searchParams.delete('tab');
     }
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [project.id, view, secKey, subKey, activeSection, playgroundTab, sourcesTab, dataTab, reviewTab, settingsTab]);
+  }, [project.id, view, secKey, subKey, activeSection, playgroundTab, sourcesTab, reviewTab, settingsTab]);
 
   const saveSectionNow = useCallback(
     async (key: string) => {
@@ -423,7 +422,6 @@ export default function WorkspacePage({
       setView(target.view);
       if (target.playgroundTab) setPlaygroundTab(target.playgroundTab);
       if (target.sourcesTab) setSourcesTab(target.sourcesTab);
-      if (target.dataTab) setDataTab(target.dataTab);
       if (target.reviewTab) setReviewTab(target.reviewTab);
       if (target.settingsTab) setSettingsTab(target.settingsTab);
       if (target.secKey) {
@@ -647,7 +645,7 @@ export default function WorkspacePage({
         <button
           type="button"
           title="Surveys & Google Forms"
-          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'data' && dataTab === 'surveys' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'data' && dataTab === 'surveys' ? ' on' : ''}`}
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'surveys' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'surveys' ? ' on' : ''}`}
           onClick={() => navigateTo('surveys')}
         >
           <ClipboardList className="size-4 shrink-0 opacity-85" aria-hidden="true" />
@@ -657,7 +655,7 @@ export default function WorkspacePage({
           <button
             type="button"
             title="Data & Analysis Lab"
-            className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'data' && dataTab !== 'surveys' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'data' && dataTab !== 'surveys' ? ' on' : ''}`}
+            className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'data' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'data' ? ' on' : ''}`}
             onClick={() => navigateTo('data')}
           >
             <SideIcon name="data" />
@@ -904,11 +902,25 @@ export default function WorkspacePage({
           />
         )}
 
+        {view === 'surveys' && (
+          <SurveysView
+            detail={detail}
+            onReload={load}
+            onSyncedToDataLab={(analysis, fid) => {
+              setSyncedDataResult({ fileId: fid, analysis });
+              void navigateTo('data');
+            }}
+            onNavigate={(v) => {
+              void navigateTo(v);
+            }}
+            toast={toast}
+          />
+        )}
+
         {view === 'data' && (
           <DataAnalysisView
             detail={detail}
-            tab={dataTab}
-            setTab={setDataTab}
+            initialResult={syncedDataResult}
             onReload={load}
             onOpenLine={openSourceLine}
             onNavigate={(v, s) => {
