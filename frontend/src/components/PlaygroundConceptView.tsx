@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { SectionDef } from '../lib/docEngine';
 import type { ConceptEdge, ConceptMapData, ConceptNode, HumanizeResponse, KnowledgeGraphAnalysis, ProjectDetail } from '../lib/types';
+import KnowledgeSunburst from './KnowledgeSunburst';
 import ObsidianGraphCanvas from './ObsidianGraphCanvas';
 
 export type PlaygroundTab = 'map' | 'scratchpad';
@@ -55,7 +56,7 @@ export default function PlaygroundConceptView({
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [briefTargetSec, setBriefTargetSec] = useState(sections[0]?.key || 'intro');
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [mapMode, setMapMode] = useState<'board' | 'graph'>('graph');
+  const [mapMode, setMapMode] = useState<'board' | 'graph' | 'sunburst'>('graph');
   const [graphAnalysis, setGraphAnalysis] = useState<KnowledgeGraphAnalysis | null>(null);
 
   // Scratchpad & Humanizer state
@@ -367,6 +368,15 @@ export default function PlaygroundConceptView({
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={mapMode === 'sunburst'}
+                    className={`seg-btn${mapMode === 'sunburst' ? ' on' : ''}`}
+                    onClick={() => setMapMode('sunburst')}
+                  >
+                    Domain Sunburst
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={mapMode === 'board'}
                     className={`seg-btn${mapMode === 'board' ? ' on' : ''}`}
                     onClick={() => setMapMode('board')}
@@ -439,7 +449,19 @@ export default function PlaygroundConceptView({
             </div>
           </div>
 
-          {mapMode === 'graph' ? (
+          {mapMode === 'sunburst' ? (
+            <KnowledgeSunburst
+              title={project.title}
+              mapData={mapData}
+              files={detail.files}
+              themes={project.themes_json || []}
+              onSelectNode={(id) => {
+                setSelectedNodeId(id);
+                setInspectorOpen(true);
+              }}
+              onOpenLine={onOpenLine}
+            />
+          ) : mapMode === 'graph' ? (
             <div className={`cmap-layout${inspectorOpen ? '' : ' solo'}`}>
               <ObsidianGraphCanvas
                 mapData={mapData}

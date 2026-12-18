@@ -2,6 +2,7 @@ import { BarChart3 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api/client';
 import type { ConceptMapData, ConceptNode, DataAnalysisResult, KnowledgeGraphAnalysis, ProjectDetail } from '../lib/types';
+import KnowledgeSunburst from './KnowledgeSunburst';
 import ObsidianGraphCanvas from './ObsidianGraphCanvas';
 import SurveysView from './SurveysView';
 import { Empty } from './ui/empty';
@@ -44,6 +45,7 @@ export default function DataAnalysisView({
     project.concept_map_json?.nodes?.[0]?.id ?? null,
   );
   const [graphAnalysis, setGraphAnalysis] = useState<KnowledgeGraphAnalysis | null>(null);
+  const [graphVisual, setGraphVisual] = useState<'constellation' | 'sunburst'>('constellation');
 
   if (project.concept_map_json !== prevMapJson) {
     setPrevMapJson(project.concept_map_json);
@@ -284,30 +286,63 @@ export default function DataAnalysisView({
       {activeTab === 'graph' && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="tag m-0">
-              Obsidian-style qualitative knowledge graph synced with Mindmap, uploaded transcripts, and themes.
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="seg" role="tablist" aria-label="Knowledge graph visualization">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={graphVisual === 'constellation'}
+                  className={`seg-btn${graphVisual === 'constellation' ? ' on' : ''}`}
+                  onClick={() => setGraphVisual('constellation')}
+                >
+                  Obsidian Graph
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={graphVisual === 'sunburst'}
+                  className={`seg-btn${graphVisual === 'sunburst' ? ' on' : ''}`}
+                  onClick={() => setGraphVisual('sunburst')}
+                >
+                  Domain Sunburst
+                </button>
+              </div>
+              <span className="tag">
+                Synced with Mindmap, uploaded transcripts &amp; qualitative themes
+              </span>
+            </div>
             <button type="button" className="g sm" onClick={() => onNavigate('playground')}>
               Open in Mindmap Editor →
             </button>
           </div>
-          <ObsidianGraphCanvas
-            mapData={mapData}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
-            onMoveNode={(id, x, y) => {
-              void saveGraph({
-                ...mapData,
-                nodes: mapData.nodes.map((n) => (n.id === id ? { ...n, x, y } : n)),
-              });
-            }}
-            onAutoLayout={(nodes) => void saveGraph({ ...mapData, nodes })}
-            onSyncSourcesAndThemes={() => void syncSourcesAndThemes()}
-            onAnalyzeGraph={() => void runGraphAnalysis()}
-            onSendBriefToDiscussion={(txt) => void sendGraphBriefToDiscussion(txt)}
-            analysis={graphAnalysis}
-            busy={busy}
-          />
+          {graphVisual === 'sunburst' ? (
+            <KnowledgeSunburst
+              title={project.title}
+              mapData={mapData}
+              files={detail.files}
+              themes={project.themes_json || []}
+              onSelectNode={setSelectedNodeId}
+              onOpenLine={onOpenLine}
+            />
+          ) : (
+            <ObsidianGraphCanvas
+              mapData={mapData}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={setSelectedNodeId}
+              onMoveNode={(id, x, y) => {
+                void saveGraph({
+                  ...mapData,
+                  nodes: mapData.nodes.map((n) => (n.id === id ? { ...n, x, y } : n)),
+                });
+              }}
+              onAutoLayout={(nodes) => void saveGraph({ ...mapData, nodes })}
+              onSyncSourcesAndThemes={() => void syncSourcesAndThemes()}
+              onAnalyzeGraph={() => void runGraphAnalysis()}
+              onSendBriefToDiscussion={(txt) => void sendGraphBriefToDiscussion(txt)}
+              analysis={graphAnalysis}
+              busy={busy}
+            />
+          )}
         </div>
       )}
 
