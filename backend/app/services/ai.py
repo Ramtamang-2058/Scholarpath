@@ -184,9 +184,12 @@ def build_research_plan(title: str, topic: str, doc_type: str, method: str, file
 
 def build_keyword_sets(title: str, topic: str, method: str) -> dict:
     raw = f"{title} {topic}".strip()
-    terms = _tokens(raw)
-    primary = terms[:3] or ["student", "learning", "motivation"]
-    secondary = terms[3:6] or ["home", "rural", "access"]
+    seen: list[str] = []
+    for tok in _tokens(raw):
+        if tok not in seen:
+            seen.append(tok)
+    primary = seen[:3] or ["phenomenon", "outcome"]
+    secondary = seen[3:6] or [method or "empirical", "context"]
     method_terms = {
         "qualitative": '("qualitative" OR "phenomenology" OR "interview" OR "thematic analysis")',
         "quantitative": '("quantitative" OR "survey" OR "regression" OR "quasi-experimental")',
@@ -842,6 +845,9 @@ def generate_concept_map(
         {"id": "e5", "source": "n_c1", "target": "n_c2", "label": "influences", "polarity": "yes"},
     ]
 
+    c1_tokens = set(_tokens(c1))
+    c2_tokens = set(_tokens(f"{c2} {c3}"))
+
     for idx, ev in enumerate(evidence_lines):
         nid = f"n_ev{idx + 1}"
         ex_low = ev["excerpt"].lower()
@@ -860,7 +866,10 @@ def generate_concept_map(
             "x": 80 + col * 260,
             "y": 490 + row * 135,
         })
-        target = "n_gap" if is_neg else ("n_c1" if idx % 2 == 0 else "n_c2")
+        ev_tokens = set(_tokens(ex_low))
+        s1 = len(ev_tokens & c1_tokens)
+        s2 = len(ev_tokens & c2_tokens)
+        target = "n_gap" if is_neg else ("n_c2" if s2 > s1 else "n_c1")
         edges.append({
             "id": f"eev{idx + 1}",
             "source": nid,

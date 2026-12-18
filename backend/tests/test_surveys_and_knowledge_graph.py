@@ -99,14 +99,46 @@ def test_survey_public_collection_apps_script_sync_and_graph_analysis():
     assert synced2.status_code == 200
     assert synced2.json()["refreshed"] is True
     assert synced2.json()["file"]["id"] == snap_id
-    assert synced2.json()["analysis"]["row_count"] == 2
+    s2_analysis = synced2.json()["analysis"]
+    assert s2_analysis["row_count"] == 2
+    # Metadata columns like ResponseID must never pollute correlations or variable summary rows
+    assert "ResponseID" in (s2_analysis.get("meta_columns_skipped") or [])
+    var_names = [r[0] for r in s2_analysis["summary_table"]["rows"]]
+    assert "ResponseID" not in var_names
+    assert not any(c["x"] == "ResponseID" or c["y"] == "ResponseID" for c in s2_analysis["correlations"])
+    assert len(s2_analysis.get("group_comparisons") or []) >= 1
+    assert len(s2_analysis.get("preview", {}).get("rows") or []) == 2
 
-    # 4c. Duplicate working copy without modifying read-only original
+    # 4c. Duplicate working copy without modifying read-only original & clean columns safely
     dup = client.post(f"/api/projects/{pid}/data/files/{snap_id}/duplicate", headers=headers)
     assert dup.status_code == 200, dup.text
-    assert dup.json()["file"]["id"] != snap_id
+    copy_id = dup.json()["file"]["id"]
+    assert copy_id != snap_id
     assert dup.json()["file"]["analysis"]["readonly"] is False
     assert dup.json()["file"]["analysis"]["origin"] == "working_copy"
+
+    # Read-only original must reject direct mutation
+    blocked_clean = client.post(
+        f"/api/projects/{pid}/data/files/{snap_id}/clean",
+        headers=headers,
+        json={"drop_columns": ["ResponseID"]},
+    )
+    assert blocked_clean.status_code == 400
+
+    # Working copy allows dropping columns cleanly
+    cleaned = client.post(
+        f"/api/projects/{pid}/data/files/{copy_id}/clean",
+        headers=headers,
+        json={"drop_columns": ["ResponseID", "SubmittedAt"]},
+    )
+    assert cleaned.status_code == 200, cleaned.text
+    assert "ResponseID" not in cleaned.json()["analysis"]["preview"]["cols"]
+
+    # 4d. Keyword sets must never leak unrelated education words on non-education domains
+    from app.services.ai import build_keyword_sets
+
+    med_kw = build_keyword_sets("Cardiac MRI Study", "Cardiac MRI", "quantitative")
+    assert "student" not in med_kw["sets"][0]["query"].lower()
 
     # 5. Generate concept map & run Athena Knowledge Graph analysis
     cmap = client.post(f"/api/projects/{pid}/concept-map/generate", headers=headers)

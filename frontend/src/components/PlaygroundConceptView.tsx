@@ -323,9 +323,9 @@ export default function PlaygroundConceptView({
     <div>
       <div className="top">
         <div>
-          <h1>Concept &amp; Playground</h1>
+          <h1>Knowledge Graph &amp; Mindmap</h1>
           <p className="hint" style={{ marginBottom: 0 }}>
-            Map concepts with Yes/No source links or sketch ideas freely before drafting.
+            Explore an Obsidian-style graph, domain sunburst, Yes/No evidence links, or scratchpad ideas before drafting.
           </p>
         </div>
         <div className="seg" role="tablist" aria-label="Playground modes">

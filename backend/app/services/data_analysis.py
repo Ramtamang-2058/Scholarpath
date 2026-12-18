@@ -68,31 +68,27 @@ def _pearson_r(xs: list[float], ys: list[float]) -> float | None:
     return round(num / (den_x * den_y), 3)
 
 
-def analyze_tabular_bytes(filename: str, content: bytes) -> dict:
-    """Parse CSV/TSV/XLSX locally with zero LLM tokens: cleanup, descriptive stats, and Pearson correlations."""
-    headers, rows, empty_removed = _load_tabular_raw(filename, content)
+META_COL_NAMES = {"responseid", "submittedat", "respondent", "id", "timestamp", "created_at"}
 
-    if not headers:
-        return {
-            "kind": "tabular",
-            "filename": filename,
-            "row_count": 0,
-            "empty_rows_removed": empty_removed,
-            "missing_cells": 0,
-            "columns": [],
-            "correlations": [],
-            "chart_candidates": [],
-            "summary_table": {"cols": ["Metric", "Value"], "rows": [["Rows", "0"]]},
-            "compact_summary": f"{filename}: empty dataset (0 rows).",
-        }
 
-    col_summaries = []
+def _clean_var_rows(
+    headers: list[str],
+    rows: list[list[str]],
+    exclude_meta: bool = True,
+) -> tuple[list[dict], list[list[str]], dict[str, list[tuple[int, float]]], list[dict], int, list[str]]:
+    col_summaries: list[dict] = []
     summary_rows: list[list[str]] = []
     numeric_vectors: dict[str, list[tuple[int, float]]] = {}
     chart_candidates: list[dict] = []
     missing_cells = 0
+    skipped_meta: list[str] = []
 
     for ci, col_name in enumerate(headers):
+        norm = re.sub(r"[\s_-]+", "", col_name.lower())
+        if exclude_meta and norm in META_COL_NAMES:
+            skipped_meta.append(col_name)
+            continue
+
         raw_vals = [r[ci].strip() if ci < len(r) else "" for r in rows]
         missing_cells += sum(1 for v in raw_vals if v == "" or v.lower() in {"na", "n/a", "null", "nan"})
         non_empty = [v for v in raw_vals if v != "" and v.lower() not in {"na", "n/a", "null", "nan"}]
@@ -107,12 +103,27 @@ def analyze_tabular_bytes(filename: str, content: bytes) -> dict:
             except ValueError:
                 pass
 
-        if len(nums) >= max(2, int(len(non_empty) * 0.6)):
+        if len(nums) >= max(2, int(len(non_empty) * 0.6)) and non_empty:
             vals = [x[1] for x in nums]
             mean_v = statistics.mean(vals)
             med_v = statistics.median(vals)
             sd_v = statistics.stdev(vals) if len(vals) > 1 else 0.0
             numeric_vectors[col_name] = nums
+
+            # Distribution useful for Likert / discrete scales
+            dist_items: list[dict] = []
+            unique_vals = sorted(set(vals))
+            if len(unique_vals) <= 10:
+                val_counts = Counter(vals)
+                for uv in unique_vals:
+                    lbl = str(int(uv)) if float(uv).is_integer() else str(round(uv, 2))
+                    cnt = val_counts[uv]
+                    dist_items.append({
+                        "label": lbl,
+                        "count": cnt,
+                        "pct": round(cnt / max(1, len(vals)) * 100, 1),
+                    })
+
             col_summaries.append({
                 "name": col_name,
                 "type": "numeric",
@@ -122,25 +133,125 @@ def analyze_tabular_bytes(filename: str, content: bytes) -> dict:
                 "min": round(min(vals), 2),
                 "max": round(max(vals), 2),
                 "sd": round(sd_v, 2),
+                "distribution": dist_items,
             })
             summary_rows.append([
                 col_name,
                 str(len(vals)),
                 f"{mean_v:.2f} (SD {sd_v:.2f})",
-                f"{min(vals):.2f} – {max(vals):.2f}",
+                f"{min(vals):g} – {max(vals):g}",
             ])
         else:
-            counts = Counter(non_empty).most_common(4)
+            # Split multi-select semicolon values when present (e.g. checkbox responses)
+            has_multi = any("; " in v for v in non_empty)
+            tokens: list[str] = []
+            for v in non_empty:
+                if has_multi:
+                    tokens.extend(part.strip() for part in v.split(";") if part.strip())
+                else:
+                    tokens.append(v)
+
+            is_open_text = len(non_empty) >= 2 and (sum(len(v) for v in non_empty) / len(non_empty)) > 48 and not has_multi
+            counts = Counter(tokens).most_common(6)
+            denom = max(1, len(non_empty))
+            dist_items = [
+                {"label": k, "count": v, "pct": round(v / denom * 100, 1)}
+                for k, v in counts
+            ]
             top_str = ", ".join(f"{k} ({v})" for k, v in counts[:3]) or "—"
             col_summaries.append({
                 "name": col_name,
-                "type": "categorical",
+                "type": "open_text" if is_open_text else ("checkboxes" if has_multi else "categorical"),
                 "n": len(non_empty),
-                "top_categories": [{"value": k, "count": v} for k, v in counts],
+                "top_categories": [{"value": k, "count": v, "pct": round(v / denom * 100, 1)} for k, v in counts],
+                "distribution": dist_items if not is_open_text else [],
             })
-            summary_rows.append([col_name, str(len(non_empty)), f"Top: {top_str}", f"{len(set(non_empty))} unique"])
+            summary_rows.append([
+                col_name,
+                str(len(non_empty)),
+                "Open-ended responses" if is_open_text else f"Top: {top_str}",
+                f"{len(set(tokens))} unique",
+            ])
 
-    # Compute Pearson correlations between numeric columns (SPSS-style matrix pairs)
+    return col_summaries, summary_rows, numeric_vectors, chart_candidates, missing_cells, skipped_meta
+
+
+def _build_group_comparisons(
+    headers: list[str],
+    rows: list[list[str]],
+    col_summaries: list[dict],
+    max_pairs: int = 4,
+) -> tuple[list[dict], list[dict]]:
+    cat_cols = [
+        c for c in col_summaries
+        if c["type"] == "categorical" and 2 <= len(c.get("top_categories") or []) <= 6
+    ]
+    num_cols = [c["name"] for c in col_summaries if c["type"] == "numeric"]
+    comparisons: list[dict] = []
+    charts: list[dict] = []
+
+    for gcol in cat_cols[:2]:
+        gi = headers.index(gcol["name"])
+        for vcol in num_cols[:2]:
+            vi = headers.index(vcol)
+            grouped: dict[str, list[float]] = {}
+            for r in rows:
+                gval = r[gi].strip() if gi < len(r) else ""
+                raw_n = r[vi].strip() if vi < len(r) else ""
+                if not gval or not raw_n:
+                    continue
+                try:
+                    grouped.setdefault(gval, []).append(float(raw_n.replace(",", "")))
+                except ValueError:
+                    pass
+            if len(grouped) >= 2:
+                groups_out = []
+                for gname, vals in list(grouped.items())[:6]:
+                    groups_out.append({
+                        "group": gname,
+                        "n": len(vals),
+                        "mean": round(statistics.mean(vals), 2),
+                        "sd": round(statistics.stdev(vals), 2) if len(vals) > 1 else 0.0,
+                    })
+                comparisons.append({"group_col": gcol["name"], "value_col": vcol, "groups": groups_out})
+                charts.append({
+                    "title": f"Mean {vcol} by {gcol['name']}",
+                    "labels": [g["group"] for g in groups_out],
+                    "values": [g["mean"] for g in groups_out],
+                })
+                if len(comparisons) >= max_pairs:
+                    return comparisons, charts
+    return comparisons, charts
+
+
+def analyze_tabular_bytes(filename: str, content: bytes) -> dict:
+    """Parse CSV/TSV/XLSX locally with zero LLM tokens: cleanup, descriptive stats, subgroup means, and Pearson r."""
+    headers, rows, empty_removed = _load_tabular_raw(filename, content)
+
+    if not headers:
+        return {
+            "kind": "tabular",
+            "filename": filename,
+            "row_count": 0,
+            "empty_rows_removed": empty_removed,
+            "missing_cells": 0,
+            "columns": [],
+            "correlations": [],
+            "chart_candidates": [],
+            "group_comparisons": [],
+            "preview": {"cols": [], "rows": []},
+            "summary_table": {"cols": ["Metric", "Value"], "rows": [["Rows", "0"]]},
+            "compact_summary": f"{filename}: empty dataset (0 rows).",
+        }
+
+    # Only exclude metadata columns automatically if real research columns also exist
+    non_meta_headers = [h for h in headers if re.sub(r"[\s_-]+", "", h.lower()) not in META_COL_NAMES]
+    exclude_meta = len(non_meta_headers) > 0
+    col_summaries, summary_rows, numeric_vectors, chart_candidates, missing_cells, skipped_meta = _clean_var_rows(
+        headers, rows, exclude_meta=exclude_meta
+    )
+
+    # Compute Pearson correlations between numeric research columns (SPSS-style pairs)
     correlations: list[dict] = []
     num_cols = list(numeric_vectors.keys())
     for i in range(len(num_cols)):
@@ -153,37 +264,39 @@ def analyze_tabular_bytes(filename: str, content: bytes) -> dict:
             if r_val is not None:
                 correlations.append({"x": c1, "y": c2, "r": r_val, "n": len(shared)})
 
-    # Build chart candidate (group means if categorical + numeric exist, else numeric means)
-    cat_cols = [c for c in col_summaries if c["type"] == "categorical"]
-    if cat_cols and num_cols:
-        gcol = cat_cols[0]["name"]
-        gi = headers.index(gcol)
-        vcol = num_cols[0]
-        vi = headers.index(vcol)
-        grouped: dict[str, list[float]] = {}
-        for r in rows:
-            gval = r[gi].strip() if gi < len(r) else ""
-            raw_n = r[vi].strip() if vi < len(r) else ""
-            if not gval or not raw_n:
-                continue
-            try:
-                grouped.setdefault(gval, []).append(float(raw_n.replace(",", "")))
-            except ValueError:
-                pass
-        if grouped:
-            labels = list(grouped.keys())[:8]
-            means = [round(statistics.mean(grouped[k]), 2) for k in labels]
+    group_comparisons, comp_charts = _build_group_comparisons(headers, rows, col_summaries)
+    chart_candidates.extend(comp_charts)
+
+    # Per-variable distribution charts
+    for c in col_summaries:
+        dist = c.get("distribution") or []
+        if len(dist) >= 2:
             chart_candidates.append({
-                "title": f"Mean {vcol} by {gcol}",
-                "labels": labels,
-                "values": means,
+                "title": f"Distribution: {c['name'][:44]}",
+                "labels": [d["label"] for d in dist[:8]],
+                "values": [d["count"] for d in dist[:8]],
             })
-    elif num_cols:
+    if not chart_candidates and num_cols:
         chart_candidates.append({
             "title": f"Variable means in {filename}",
             "labels": [c["name"] for c in col_summaries if c["type"] == "numeric"][:8],
             "values": [c["mean"] for c in col_summaries if c["type"] == "numeric"][:8],
         })
+
+    # Qualitative theme extraction if open-ended text columns exist
+    open_texts: list[str] = []
+    for c in col_summaries:
+        if c["type"] == "open_text":
+            ci = headers.index(c["name"])
+            open_texts.extend(r[ci].strip() for r in rows if ci < len(r) and r[ci].strip())
+    qual_extra: dict = {}
+    if open_texts:
+        qual = analyze_qualitative_lines(filename, open_texts)
+        qual_extra = {
+            "top_themes": qual.get("top_themes") or [],
+            "knowledge_links": qual.get("knowledge_links") or [],
+            "illustrative_lines": qual.get("illustrative_lines") or [],
+        }
 
     corr_note = (
         "; correlations: " + ", ".join(f"{c['x']}~{c['y']} (r={c['r']})" for c in correlations[:3])
@@ -206,15 +319,62 @@ def analyze_tabular_bytes(filename: str, content: bytes) -> dict:
         "row_count": len(rows),
         "empty_rows_removed": empty_removed,
         "missing_cells": missing_cells,
+        "meta_columns_skipped": skipped_meta,
         "columns": col_summaries,
         "correlations": correlations,
-        "chart_candidates": chart_candidates,
+        "group_comparisons": group_comparisons,
+        "chart_candidates": chart_candidates[:10],
+        "preview": {"cols": headers, "rows": [r[:len(headers)] + [""] * max(0, len(headers) - len(r)) for r in rows[:25]]},
         "summary_table": {
             "cols": ["Variable", "n", "Mean (SD) / Top", "Range / Unique"],
-            "rows": summary_rows[:12],
+            "rows": summary_rows[:16],
         },
         "compact_summary": compact,
+        **qual_extra,
     }
+
+
+def analyze_survey_responses(filename: str, survey_title: str, questions: list[dict], responses: list[dict], csv_bytes: bytes) -> dict:
+    """Produce specialized quantitative + qualitative survey response analytics alongside tabular metrics."""
+    base = analyze_tabular_bytes(filename, csv_bytes)
+    open_answers: list[str] = []
+    for q in questions:
+        if q.get("type") in {"paragraph", "short_text"}:
+            qid = q.get("id")
+            for r in responses:
+                val = (r.get("answers") or {}).get(qid)
+                if isinstance(val, str) and len(val.strip()) >= 8:
+                    # Ignore pure numeric short answers in qualitative theme extraction
+                    try:
+                        float(val.strip())
+                    except ValueError:
+                        open_answers.append(val.strip())
+
+    if open_answers and not base.get("knowledge_links"):
+        qual = analyze_qualitative_lines(f"{survey_title} (open-ended)", open_answers)
+        base["top_themes"] = qual.get("top_themes") or []
+        base["knowledge_links"] = qual.get("knowledge_links") or []
+        base["illustrative_lines"] = qual.get("illustrative_lines") or []
+
+    return base
+
+
+def drop_columns_from_tabular_bytes(filename: str, content: bytes, drop_columns: list[str]) -> tuple[str, bytes]:
+    """Return updated CSV bytes for a working copy with specified columns removed."""
+    headers, rows, _ = _load_tabular_raw(filename, content)
+    drop_set = {c.strip() for c in drop_columns if c.strip()}
+    keep_idx = [i for i, h in enumerate(headers) if h not in drop_set]
+    if not keep_idx:
+        raise ValueError("Cannot remove every column from the working copy")
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([headers[i] for i in keep_idx])
+    for r in rows:
+        writer.writerow([r[i] if i < len(r) else "" for i in keep_idx])
+
+    stem = Path(filename).stem
+    return f"{stem}.csv", buf.getvalue().encode("utf-8")
 
 
 _SAFE_OPS = {
@@ -263,10 +423,18 @@ def evaluate_dataset_formula(filename: str, content: bytes, expression: str) -> 
             return float(len(arr))
         raise ValueError(f"Unsupported function '{fn}'")
 
-    # Replace mean(ColName) / sum(ColName) calls first
+    # Replace mean("ColName"), mean([ColName]), or mean(ColName) calls safely even if headers contain parentheses
     expr_sub = expression.strip()
-    fn_pat = re.compile(r"\b(mean|sum|min|max|sd|stdev|median|count)\(\s*([^)]+?)\s*\)", re.IGNORECASE)
-    expr_sub = fn_pat.sub(lambda m: str(_agg(m.group(1).lower(), m.group(2))), expr_sub)
+    fn_pat = re.compile(
+        r'\b(mean|sum|min|max|sd|stdev|median|count)\(\s*(?:"([^"]+)"|\'([^\']+)\'|\[([^\]]+)\]|([^()]+?))\s*\)',
+        re.IGNORECASE,
+    )
+
+    def _replace_call(m: re.Match) -> str:
+        col_arg = next((g for g in m.groups()[1:] if g is not None), "")
+        return str(_agg(m.group(1).lower(), col_arg))
+
+    expr_sub = fn_pat.sub(_replace_call, expr_sub)
 
     node = ast.parse(expr_sub, mode="eval").body
 

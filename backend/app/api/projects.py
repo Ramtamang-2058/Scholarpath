@@ -67,7 +67,9 @@ from app.services.ai import (
 )
 from app.services.data_analysis import (
     analyze_qualitative_lines,
+    analyze_survey_responses,
     analyze_tabular_bytes,
+    drop_columns_from_tabular_bytes,
     evaluate_dataset_formula,
     generate_bar_chart_png,
     scan_image_document,
@@ -1862,7 +1864,7 @@ def sync_survey_to_data_lab(
     dest = root / f"{int(time.time() * 1000)}_{filename}"
     dest.write_bytes(csv_bytes)
 
-    result = analyze_tabular_bytes(filename, csv_bytes)
+    result = analyze_survey_responses(filename, out["title"], out["questions"], out["responses"], csv_bytes)
     lines = [result["compact_summary"]] + [
         f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in result["summary_table"]["rows"]
     ]
@@ -1971,3 +1973,57 @@ def duplicate_data_file(
     db.commit()
     db.refresh(copy_row)
     return {"file": _file_out(copy_row), "analysis": result}
+
+
+@router.post("/{project_id}/data/files/{file_id}/clean")
+def clean_working_copy(
+    project_id: int,
+    file_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Drop selected columns from an editable working copy (never mutates read-only originals)."""
+    _owned_project(project_id, db, user)
+    row = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.id == file_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Source file not found")
+    meta = _loads(row.analysis_json, {})
+    if meta.get("readonly", True) is not False:
+        raise HTTPException(status_code=400, detail="Read-only originals cannot be modified. Duplicate a working copy first.")
+    if not row.storage_path or not Path(row.storage_path).is_file():
+        raise HTTPException(status_code=404, detail="Working copy file not found on disk")
+
+    drop_cols = [str(c) for c in (payload.get("drop_columns") or []) if str(c).strip()]
+    if not drop_cols:
+        raise HTTPException(status_code=400, detail="Select at least one column to remove")
+
+    old_path = row.storage_path
+    content = Path(old_path).read_bytes()
+    try:
+        new_name, new_bytes = drop_columns_from_tabular_bytes(row.filename, content, drop_cols)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    root = Path(settings.upload_dir) / str(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    dest = root / f"{int(time.time() * 1000)}_{new_name}"
+    dest.write_bytes(new_bytes)
+    _safe_unlink_upload(old_path)
+
+    result = analyze_tabular_bytes(new_name, new_bytes)
+    lines = [result["compact_summary"]] + [
+        f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in result["summary_table"]["rows"]
+    ]
+    meta["data_summary"] = result
+    meta["stance_reason"] = f"Working copy cleaned ({len(drop_cols)} col dropped) · {result['compact_summary']}"
+    meta["key_points"] = [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])]
+    row.filename = new_name
+    row.storage_path = str(dest)
+    row.mime = "text/csv"
+    row.extracted_text = "\n".join(lines)
+    row.lines_json = json.dumps(lines)
+    row.analysis_json = json.dumps(meta)
+    db.commit()
+    db.refresh(row)
+    return {"file": _file_out(row), "analysis": result}

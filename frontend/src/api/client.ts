@@ -195,6 +195,11 @@ export const api = {
     req<{ file: SourceFile; analysis: DataAnalysisResult; refreshed?: boolean }>(`/projects/${id}/surveys/${surveyId}/sync-to-data-lab`, { method: 'POST' }),
   duplicateDataFile: (id: number, fileId: number) =>
     req<{ file: SourceFile; analysis: DataAnalysisResult }>(`/projects/${id}/data/files/${fileId}/duplicate`, { method: 'POST' }),
+  cleanWorkingCopy: (id: number, fileId: number, drop_columns: string[]) =>
+    req<{ file: SourceFile; analysis: DataAnalysisResult }>(`/projects/${id}/data/files/${fileId}/clean`, {
+      method: 'POST',
+      body: JSON.stringify({ drop_columns }),
+    }),
   getPublicSurvey: (token: string) =>
     req<PublicSurvey>(`/public/surveys/${encodeURIComponent(token)}`),
   submitPublicSurvey: (token: string, body: { respondent_label: string; answers: Record<string, string | number | string[]> }) =>

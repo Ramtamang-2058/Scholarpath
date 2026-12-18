@@ -237,16 +237,38 @@ export type AuditReport = {
   passes: string[];
 };
 
+export type DataColumnSummary = {
+  name: string;
+  type: 'numeric' | 'categorical' | 'checkboxes' | 'open_text';
+  n: number;
+  mean?: number;
+  median?: number;
+  min?: number;
+  max?: number;
+  sd?: number;
+  top_categories?: Array<{ value: string; count: number; pct?: number }>;
+  distribution?: Array<{ label: string; count: number; pct: number }>;
+};
+
+export type DataGroupComparison = {
+  group_col: string;
+  value_col: string;
+  groups: Array<{ group: string; n: number; mean: number; sd: number }>;
+};
+
 export type DataAnalysisResult = {
   kind: 'tabular' | 'qualitative' | 'image_scan';
   filename: string;
   row_count?: number;
   empty_rows_removed?: number;
   missing_cells?: number;
+  meta_columns_skipped?: string[];
   line_count?: number;
-  columns?: Array<Record<string, unknown>>;
+  columns?: DataColumnSummary[];
   correlations?: Array<{ x: string; y: string; r: number; n: number }>;
+  group_comparisons?: DataGroupComparison[];
   chart_candidates?: Array<{ title: string; labels: string[]; values: number[] }>;
+  preview?: { cols: string[]; rows: string[][] };
   top_themes?: Array<{ term: string; count: number }>;
   knowledge_links?: Array<{ source: string; target: string; weight: number }>;
   illustrative_lines?: string[];

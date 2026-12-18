@@ -29,6 +29,8 @@ export default function DataAnalysisView({
   const [formulaExpr, setFormulaExpr] = useState('');
   const [formulaRes, setFormulaRes] = useState<{ expression: string; result: number } | null>(null);
   const [formulaErr, setFormulaErr] = useState('');
+  const [selectedDropCols, setSelectedDropCols] = useState<string[]>([]);
+  const [showPreview, setShowPreview] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -48,6 +50,25 @@ export default function DataAnalysisView({
   const findingsFiles = detail.files.filter(
     (f) => f.status === 'active' && f.section_hint.toLowerCase().includes('finding'),
   );
+  const activeFile = findingsFiles.find((f) => f.id === activeFileId) || null;
+  const activeFileMeta = (activeFile?.analysis || {}) as Record<string, unknown>;
+  const activeIsWorkingCopy = activeFile !== null && activeFileMeta.readonly === false;
+
+  async function applyWorkingCopyCleanup() {
+    if (!activeFileId || !activeIsWorkingCopy || selectedDropCols.length === 0) return;
+    setBusy(true);
+    try {
+      const res = await api.cleanWorkingCopy(project.id, activeFileId, selectedDropCols);
+      setLatest(res.analysis);
+      setSelectedDropCols([]);
+      await onReload();
+      toast('Removed selected columns from working copy');
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Working copy cleanup failed');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleUpload(file: File) {
     setBusy(true);
@@ -272,13 +293,13 @@ export default function DataAnalysisView({
           )}
 
           {latest && (
-            <div className="card" style={{ marginBottom: 20 }}>
-              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-                <div className="row">
-                  <strong>{latest.filename}</strong>
+            <div className="card min-w-0" style={{ marginBottom: 20 }}>
+              <div className="row min-w-0" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+                <div className="row min-w-0">
+                  <strong className="min-w-0 break-all">{latest.filename}</strong>
                   <span className="badge ok">{latest.kind.replace('_', ' ')}</span>
                   {typeof latest.empty_rows_removed === 'number' && (
-                    <span className="badge tabular-nums">
+                    <span className="badge tabular-nums max-w-full">
                       Cleaned: {latest.row_count} rows ({latest.empty_rows_removed} empty dropped, {latest.missing_cells} missing cells)
                     </span>
                   )}
@@ -332,6 +353,106 @@ export default function DataAnalysisView({
                 </table>
               </div>
 
+              {latest.columns && latest.columns.some((c) => (c.distribution?.length || 0) > 0) && (
+                <div className="card-subtle" style={{ marginTop: 14 }}>
+                  <strong style={{ fontSize: 13.5 }}>Question &amp; Variable Distributions</strong>
+                  <div className="mt-2.5 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
+                    {latest.columns
+                      .filter((c) => (c.distribution?.length || 0) > 0)
+                      .map((c) => (
+                        <div key={c.name} className="min-w-0 rounded-lg border border-border bg-card p-3">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <span className="min-w-0 break-words text-xs font-semibold">{c.name}</span>
+                            <button
+                              type="button"
+                              className="g sm shrink-0"
+                              disabled={busy}
+                              onClick={() =>
+                                void generateChart({
+                                  title: `${c.name.slice(0, 44)}`,
+                                  labels: (c.distribution || []).map((d) => d.label),
+                                  values: (c.distribution || []).map((d) => d.count),
+                                })
+                              }
+                            >
+                              + Chart PNG
+                            </button>
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            {(c.distribution || []).map((d) => (
+                              <div key={d.label} className="flex min-w-0 items-center gap-1.5 text-xs">
+                                <span className="w-20 shrink-0 truncate sm:w-28" title={d.label}>{d.label}</span>
+                                <div className="h-2 min-w-[24px] flex-1 overflow-hidden rounded-full bg-secondary">
+                                  <div
+                                    className="h-full rounded-full bg-primary"
+                                    style={{ width: `${Math.min(100, d.pct)}%` }}
+                                  />
+                                </div>
+                                <span className="w-14 shrink-0 text-right font-mono tabular-nums text-muted-foreground">
+                                  {d.count} ({d.pct}%)
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {latest.group_comparisons && latest.group_comparisons.length > 0 && (
+                <div className="card-subtle" style={{ marginTop: 14 }}>
+                  <strong style={{ fontSize: 13.5 }}>Subgroup Comparisons (Group Means &amp; SD)</strong>
+                  <div className="mt-2.5 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
+                    {latest.group_comparisons.map((gc, idx) => (
+                      <div key={idx} className="min-w-0 rounded-lg border border-border bg-card p-3">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="min-w-0 break-words text-xs font-semibold">
+                            {gc.value_col} by {gc.group_col}
+                          </span>
+                          <button
+                            type="button"
+                            className="g sm shrink-0"
+                            disabled={busy}
+                            onClick={() =>
+                              void generateChart({
+                                title: `Mean ${gc.value_col} by ${gc.group_col}`.slice(0, 60),
+                                labels: gc.groups.map((g) => g.group),
+                                values: gc.groups.map((g) => g.mean),
+                              })
+                            }
+                          >
+                            + Chart PNG
+                          </button>
+                        </div>
+                        <div className="table-scroll-wrap">
+                        <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12.5 }}>
+                          <thead>
+                            <tr>
+                              <th style={{ textAlign: 'left', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>Group</th>
+                              <th style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>n</th>
+                              <th style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>Mean</th>
+                              <th style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>SD</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {gc.groups.map((g) => (
+                              <tr key={g.group}>
+                                <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>{g.group}</td>
+                                <td className="tabular-nums" style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>{g.n}</td>
+                                <td className="tabular-nums" style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>{g.mean}</td>
+                                <td className="tabular-nums" style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>{g.sd}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {latest.correlations && latest.correlations.length > 0 && (
                 <div className="card-subtle" style={{ marginTop: 14 }}>
                   <strong style={{ fontSize: 13.5 }}>Pearson Correlations (r)</strong>
@@ -349,14 +470,36 @@ export default function DataAnalysisView({
                 <form onSubmit={runFormula} className="card-subtle" style={{ marginTop: 14 }}>
                   <strong style={{ fontSize: 13.5 }}>Excel / SPSS Formula Evaluator</strong>
                   <div className="subtle" style={{ margin: '2px 0 8px' }}>
-                    Supports <code>mean(Col)</code>, <code>sd(Col)</code>, <code>sum(Col)</code>, <code>median(Col)</code>, <code>min(Col)</code>, <code>max(Col)</code>, <code>count(Col)</code> and math operators.
+                    Supports <code>mean(&quot;Col&quot;)</code>, <code>sd(&quot;Col&quot;)</code>, <code>sum(&quot;Col&quot;)</code>, <code>median(&quot;Col&quot;)</code>, <code>min(&quot;Col&quot;)</code>, <code>max(&quot;Col&quot;)</code>, <code>count(&quot;Col&quot;)</code> and math operators.
                   </div>
+                  {(latest.columns || []).filter((c) => c.type === 'numeric').length > 0 && (
+                    <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground">Insert column:</span>
+                      {(latest.columns || [])
+                        .filter((c) => c.type === 'numeric')
+                        .map((c) => (
+                          <button
+                            key={c.name}
+                            type="button"
+                            className="g sm max-w-full truncate"
+                            title={c.name}
+                            onClick={() =>
+                              setFormulaExpr((prev) =>
+                                prev.trim() ? `${prev.trim()} + mean("${c.name}")` : `mean("${c.name}")`,
+                              )
+                            }
+                          >
+                            {c.name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
                   <div className="row">
                     <input
                       type="text"
                       value={formulaExpr}
                       onChange={(e) => setFormulaExpr(e.target.value)}
-                      placeholder="e.g. mean(Score) / mean(Hours)"
+                      placeholder='e.g. mean("Score") / mean("Hours")'
                       aria-label="Dataset formula"
                     />
                     <button type="submit" className="g sm">Compute</button>
@@ -368,6 +511,85 @@ export default function DataAnalysisView({
                   )}
                   {formulaErr && <div className="err">{formulaErr}</div>}
                 </form>
+              )}
+
+              {latest.preview && latest.preview.cols.length > 0 && (
+                <div className="card-subtle" style={{ marginTop: 14 }}>
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: showPreview ? 10 : 0 }}>
+                    <div className="row">
+                      <strong style={{ fontSize: 13.5 }}>
+                        Row Preview &amp; Working-Copy Columns ({latest.preview.cols.length} cols)
+                      </strong>
+                      <Badge variant={activeIsWorkingCopy ? 'ok' : 'default'}>
+                        {activeIsWorkingCopy ? 'Editable working copy' : 'Read-only'}
+                      </Badge>
+                    </div>
+                    <button type="button" className="g sm" onClick={() => setShowPreview((v) => !v)}>
+                      {showPreview ? 'Hide rows' : `Inspect first ${latest.preview.rows.length} rows`}
+                    </button>
+                  </div>
+                  {showPreview && (
+                    <div className="flex flex-col gap-2.5">
+                      {activeIsWorkingCopy ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-semibold">Drop columns:</span>
+                            {latest.preview.cols.map((col) => (
+                              <label key={col} className="inline-flex cursor-pointer items-center gap-1">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedDropCols.includes(col)}
+                                  onChange={() =>
+                                    setSelectedDropCols((prev) =>
+                                      prev.includes(col) ? prev.filter((x) => x !== col) : [...prev, col],
+                                    )
+                                  }
+                                />
+                                <span>{col}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            className="g sm"
+                            disabled={busy || selectedDropCols.length === 0}
+                            onClick={() => void applyWorkingCopyCleanup()}
+                          >
+                            Remove {selectedDropCols.length || ''} selected
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-muted-foreground">
+                          Original datasets &amp; live survey snapshots are locked read-only. Click <strong>Duplicate working copy</strong> below to drop or clean columns safely.
+                        </div>
+                      )}
+                      <div tabIndex={0} aria-label="Dataset rows preview" className="table-scroll-wrap">
+                        <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12.5 }}>
+                          <thead>
+                            <tr>
+                              {latest.preview.cols.map((col, idx) => (
+                                <th key={idx} style={{ textAlign: 'left', padding: '5px 8px', borderBottom: '1.5px solid var(--ink)', whiteSpace: 'nowrap' }}>
+                                  {col}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {latest.preview.rows.map((r, ri) => (
+                              <tr key={ri}>
+                                {r.map((cell, ci) => (
+                                  <td key={ci} style={{ padding: '5px 8px', borderBottom: '1px solid var(--line)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={cell}>
+                                    {cell || '—'}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
 
               {latest.knowledge_links && latest.knowledge_links.length > 0 && (
@@ -425,8 +647,8 @@ export default function DataAnalysisView({
                 return (
                   <div key={f.id} className="orow">
                     <div className="w">
-                      <div className="flex flex-wrap items-center gap-2 font-semibold">
-                        <span>{f.filename}</span>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+                        <span className="min-w-0 break-all">{f.filename}</span>
                         {origin === 'working_copy' ? (
                           <Badge variant="ok">Working copy</Badge>
                         ) : (
