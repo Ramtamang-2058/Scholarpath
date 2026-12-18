@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, clearToken, getToken, setToken } from './api/client';
+import { ProjectsSkeleton, WorkspaceSkeleton } from './components/ui/page-skeletons';
 import { applyThemeMode } from './lib/docEngine';
 import type { Project, User } from './lib/types';
 import AuthPage from './pages/AuthPage';
@@ -33,6 +34,7 @@ async function resolveProjectFromUrl(): Promise<Project | null> {
 }
 
 export default function App() {
+  const hasProjectInUrl = new URLSearchParams(window.location.search).has('project');
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(() => Boolean(getToken()));
   const [project, setProject] = useState<Project | null>(null);
@@ -63,11 +65,7 @@ export default function App() {
   }, []);
 
   if (loading) {
-    return (
-      <main className="page-wrap">
-        <p className="tag">Loading workspace…</p>
-      </main>
-    );
+    return hasProjectInUrl ? <WorkspaceSkeleton /> : <ProjectsSkeleton />;
   }
   if (!user) {
     return (
@@ -103,11 +101,12 @@ export default function App() {
   return (
     <ProjectsPage
       user={user}
-      onOpen={setProject}
+      onOpen={(p) => setProject(p)}
       onLogout={() => {
         clearToken();
         clearProjectUrlParams();
         setUser(null);
+        setProject(null);
       }}
     />
   );

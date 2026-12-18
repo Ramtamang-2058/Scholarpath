@@ -580,18 +580,18 @@ export default function PlaygroundConceptView({
       ) : (
         <div className="split">
           <aside className="ai">
-            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Author Voice &amp; Humanizer</h2>
+            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Athena Language Polish</h2>
             <p className="tag" style={{ marginBottom: 12 }}>
-              Checks cadence variety, robotic filler phrases, passive bloat, and claim grounding so your draft reads authentically in your voice.
+              Checks cadence variety, filler phrases, passive bloat, and claim grounding so your draft reads clearly in academic voice.
             </p>
             <button type="button" className="b sm" onClick={runHumanize} disabled={voiceBusy} style={{ width: '100%' }}>
-              {voiceBusy ? 'Analyzing voice…' : 'Humanize & check voice'}
+              {voiceBusy ? 'Checking clarity…' : 'Polish & check clarity'}
             </button>
 
             {voiceResult && (
               <div style={{ marginTop: 14 }}>
                 <div className={voiceResult.score >= 82 ? 'okbox' : 'warnbox'} style={{ marginBottom: 12 }}>
-                  <strong>Natural voice score: {voiceResult.score}/100</strong>
+                  <strong>Clarity &amp; cadence score: {voiceResult.score}/100</strong>
                   <div className="tag" style={{ marginTop: 4 }}>{voiceResult.cadence_note}</div>
                 </div>
 

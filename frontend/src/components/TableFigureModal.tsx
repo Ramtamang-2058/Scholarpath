@@ -384,10 +384,31 @@ export default function TableFigureModal({
             />
           </div>
 
-          {kind === 'equation' && caption.trim() && (
-            <div className="card-subtle" style={{ marginBottom: 14 }}>
-              <div className="subtle" style={{ marginBottom: 4 }}>Live MathML preview</div>
-              <div dangerouslySetInnerHTML={{ __html: renderMathML(caption, true) }} />
+          {kind === 'equation' && (
+            <div className="mb-3.5 flex flex-col gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: 'Mean', tex: '\\bar{x} = \\frac{1}{n}\\sum_{i=1}^{n} x_i' },
+                  { label: 'Pearson r', tex: 'r = \\frac{\\sum (x_i - \\bar{x})(y_i - \\bar{y})}{\\sqrt{\\sum (x_i - \\bar{x})^2 \\sum (y_i - \\bar{y})^2}}' },
+                  { label: 'Regression', tex: 'Y = \\beta_0 + \\beta_1 X + \\epsilon' },
+                  { label: 'Chi-square', tex: '\\chi^2 = \\sum \\frac{(O_i - E_i)^2}{E_i}' },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="chip"
+                    onClick={() => setCaption(preset.tex)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {caption.trim() && (
+                <div className="card-subtle">
+                  <div className="subtle" style={{ marginBottom: 4 }}>Live MathML preview</div>
+                  <div dangerouslySetInnerHTML={{ __html: renderMathML(caption, true) }} />
+                </div>
+              )}
             </div>
           )}
 

@@ -84,7 +84,7 @@ export default function AgentsHubView({
             <div className="badge ok" style={{ marginBottom: 6 }}>Athena · Multi-Agent Research AI</div>
             <h2 style={{ margin: 0 }}>Athena Agents &amp; Selective Context Bus</h2>
             <p className="tag" style={{ margin: '4px 0 0' }}>
-              Specialists (Athena Router, Ground, Analyst, Voice, Verifier) share only compact summaries—cutting LLM token cost—and can humanize your manuscript section by section before export.
+              Specialists (Athena Router, Ground, Analyst, Voice, Verifier) share only compact summaries—cutting LLM token cost—and can polish your manuscript language section by section before export.
             </p>
           </div>
           <div className="row">
@@ -102,7 +102,7 @@ export default function AgentsHubView({
               {busy ? 'Running…' : 'Run Athena pipeline'}
             </button>
             <button type="button" className="b sm" onClick={runHumanizeAll} disabled={busy}>
-              {busy ? 'Polishing…' : 'Humanize section by section'}
+              {busy ? 'Polishing…' : 'Athena Polish all sections'}
             </button>
           </div>
         </div>

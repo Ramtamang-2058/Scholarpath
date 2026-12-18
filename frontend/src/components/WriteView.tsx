@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
 import {
   computeCiteOrder,
   computeFigureNumbers,
@@ -51,6 +53,7 @@ export default function WriteView({
   const { project, figures, references } = detail;
   const [hideAi, setHideAi] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [splitPreview, setSplitPreview] = useState(false);
   const [previewScope, setPreviewScope] = useState<'section' | 'full'>('section');
   const [readAll, setReadAll] = useState(false);
   const [aiTab, setAiTab] = useState<'discuss' | 'points' | 'draft'>('discuss');
@@ -145,7 +148,7 @@ export default function WriteView({
 
   async function runInlineHumanize() {
     if (!currentText.trim()) {
-      toast('Write a few sentences first to run Athena Voice');
+      toast('Write a few sentences first to run Athena Polish');
       return;
     }
     setAiBusy(true);
@@ -272,9 +275,25 @@ export default function WriteView({
     }
   }
 
-  async function insertHeading() {
+  async function insertHeading(level: 1 | 2 = 2) {
     const range = snapshotSelection();
-    const snippet = buildOwnLineSnippet('## Subheading', latestTextRef.current, range.start, range.end);
+    const prefix = level === 1 ? '# Section heading' : '## Subheading';
+    const snippet = buildOwnLineSnippet(prefix, latestTextRef.current, range.start, range.end);
+    await applyInsertion(snippet, range, false);
+  }
+
+  async function wrapSelection(prefix: string, suffix: string, fallback: string) {
+    const range = snapshotSelection();
+    const text = latestTextRef.current;
+    const selected = text.slice(range.start, range.end) || fallback;
+    await applyInsertion(`${prefix}${selected}${suffix}`, range, false);
+  }
+
+  async function insertLinePrefix(linePrefix: string, fallback: string) {
+    const range = snapshotSelection();
+    const text = latestTextRef.current;
+    const selected = text.slice(range.start, range.end).trim() || fallback;
+    const snippet = buildOwnLineSnippet(`${linePrefix}${selected}`, text, range.start, range.end);
     await applyInsertion(snippet, range, false);
   }
 
@@ -423,7 +442,7 @@ export default function WriteView({
 
   function renderInline(line: string, lineIdx: number) {
     const parts: React.ReactNode[] = [];
-    const re = /(\{\{\w+\}\}|\(\([\w,-]+\)\))/g;
+    const re = /(\{\{\w+\}\}|\(\([\w,-]+\)\)|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$]+\$)/g;
     let last = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(line)) !== null) {
@@ -438,10 +457,21 @@ export default function WriteView({
             <span key={`${lineIdx}-${m.index}`} className="tag">[missing]</span>
           ),
         );
-      } else {
+      } else if (tok.startsWith('((')) {
         const ids = tok.slice(2, -2).split(',').map((s) => s.trim());
         parts.push(
           <strong key={`${lineIdx}-${m.index}`}>{formatCiteLabel(ids, references, citeOrder, tpl.cite || 'ay')}</strong>,
+        );
+      } else if (tok.startsWith('**') && tok.endsWith('**')) {
+        parts.push(<strong key={`${lineIdx}-${m.index}`}>{tok.slice(2, -2)}</strong>);
+      } else if (tok.startsWith('*') && tok.endsWith('*')) {
+        parts.push(<em key={`${lineIdx}-${m.index}`}>{tok.slice(1, -1)}</em>);
+      } else if (tok.startsWith('$') && tok.endsWith('$')) {
+        parts.push(
+          <span
+            key={`${lineIdx}-${m.index}`}
+            dangerouslySetInnerHTML={{ __html: renderMathML(tok.slice(1, -1), false) }}
+          />,
         );
       }
       last = m.index + tok.length;
@@ -586,7 +616,7 @@ export default function WriteView({
             Save version
           </button>
           <button type="button" className="g sm" onClick={onCloseSection}>
-            Close section → Home
+            Study Home
           </button>
         </div>
       </div>
@@ -937,19 +967,19 @@ export default function WriteView({
               {aiTab === 'draft' && (
                 <div>
                   <div className="row" style={{ justifyContent: 'space-between', margin: '2px 0 10px' }}>
-                    <span className="tag">Reference only.</span>
+                    <span className="tag">Opt-in AI draft</span>
                     <label className="row" style={{ fontSize: 12.5, gap: 5, cursor: 'pointer' }}>
                       <input
                         type="checkbox"
                         checked={autoHumanizeDraft}
                         onChange={(e) => setAutoHumanizeDraft(e.target.checked)}
                       />
-                      Auto-humanize
+                      Auto-polish
                     </label>
                   </div>
                   {autoHumanizeDraft && humanizedDraftText ? (
                     <div className="dtx">
-                      <div className="subtle" style={{ marginBottom: 6 }}>Athena Voice humanized reference:</div>
+                      <div className="subtle" style={{ marginBottom: 6 }}>Athena polished draft reference:</div>
                       {humanizedDraftText}
                     </div>
                   ) : (
@@ -1002,215 +1032,263 @@ export default function WriteView({
             </aside>
           )}
 
-          <div>
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-              <span style={{ fontWeight: 600 }}>
-                Your writing{currentSub ? ` · ${currentSub.title}` : ''}
-              </span>
-              <span className="subtle">
-                {wordCount(currentText)} words · {saveStatus}
-              </span>
-            </div>
+          <div className="min-w-0">
+            <div className="overflow-hidden rounded-[10px] border border-border bg-card shadow-xs">
+              {/* Integrated Manuscript Sheet Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/45 px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-[14px] font-semibold text-foreground">
+                    {activeTitle}
+                  </span>
+                  <Badge className="tabular-nums">{wordCount(currentText)} words</Badge>
+                  <span className="subtle">{saveStatus}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant={splitPreview ? 'secondary' : 'outline'}
+                    size="sm"
+                    onClick={() => setSplitPreview((v) => !v)}
+                  >
+                    {splitPreview ? 'Hide live sheet' : 'Live sheet'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void runInlineHumanize()}
+                    disabled={aiBusy}
+                  >
+                    {aiBusy ? 'Checking…' : 'Athena Polish'}
+                  </Button>
+                </div>
+              </div>
 
-            <div className="editor-toolbar" role="toolbar" aria-label="Insert into manuscript">
-              <button
-                type="button"
-                className="g sm"
-                onClick={() => {
-                  snapshotSelection();
-                  setCitePopoverKey(null);
-                  setModalConfig({ mode: 'create', initialKind: 'table' });
-                }}
+              {/* Structured Formatting & Academic Insert Toolbar */}
+              <div
+                className="flex flex-wrap items-center gap-1.5 border-b border-border bg-card px-3 py-2"
+                role="toolbar"
+                aria-label="Format and insert into manuscript"
               >
-                + Table
-              </button>
-              <button
-                type="button"
-                className="g sm"
-                onClick={() => {
-                  snapshotSelection();
-                  setCitePopoverKey(null);
-                  setModalConfig({ mode: 'create', initialKind: 'figure' });
-                }}
-              >
-                + Figure
-              </button>
-              <button
-                type="button"
-                className="g sm"
-                onClick={() => {
-                  snapshotSelection();
-                  setCitePopoverKey(null);
-                  setModalConfig({ mode: 'create', initialKind: 'equation' });
-                }}
-              >
-                + Equation
-              </button>
-              <button
-                type="button"
-                className="g sm"
-                aria-expanded={showCitePopover}
-                onClick={() => {
-                  if (!showCitePopover) snapshotSelection();
-                  setCiteError('');
-                  setCitePopoverKey(showCitePopover ? null : activeKey);
-                }}
-              >
-                + Cite
-              </button>
-              <button
-                type="button"
-                className="g sm"
-                onClick={() => {
-                  setCitePopoverKey(null);
-                  void insertHeading();
-                }}
-              >
-                + Heading
-              </button>
-              <button
-                type="button"
-                className="g sm"
-                style={{ marginLeft: 'auto' }}
-                onClick={() => void runInlineHumanize()}
-                disabled={aiBusy}
-              >
-                {aiBusy ? 'Checking…' : 'Athena Humanize'}
-              </button>
-            </div>
+                <button type="button" className="g sm" onClick={() => void insertHeading(1)} title="Section heading">
+                  H1
+                </button>
+                <button type="button" className="g sm" onClick={() => void insertHeading(2)} title="Subheading">
+                  H2
+                </button>
+                <button type="button" className="g sm" onClick={() => void wrapSelection('**', '**', 'bold text')} title="Bold">
+                  <strong>B</strong>
+                </button>
+                <button type="button" className="g sm" onClick={() => void wrapSelection('*', '*', 'emphasis')} title="Italic">
+                  <em>I</em>
+                </button>
+                <button type="button" className="g sm" onClick={() => void insertLinePrefix('- ', 'List point')} title="Bullet list">
+                  • List
+                </button>
+                <button type="button" className="g sm" onClick={() => void insertLinePrefix('> ', 'Quoted excerpt')} title="Blockquote">
+                  Quote
+                </button>
+                <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="g sm"
+                  onClick={() => {
+                    snapshotSelection();
+                    setCitePopoverKey(null);
+                    setModalConfig({ mode: 'create', initialKind: 'table' });
+                  }}
+                >
+                  + Table
+                </button>
+                <button
+                  type="button"
+                  className="g sm"
+                  onClick={() => {
+                    snapshotSelection();
+                    setCitePopoverKey(null);
+                    setModalConfig({ mode: 'create', initialKind: 'figure' });
+                  }}
+                >
+                  + Figure
+                </button>
+                <button
+                  type="button"
+                  className="g sm"
+                  onClick={() => {
+                    snapshotSelection();
+                    setCitePopoverKey(null);
+                    setModalConfig({ mode: 'create', initialKind: 'equation' });
+                  }}
+                >
+                  + Equation
+                </button>
+                <button
+                  type="button"
+                  className="g sm"
+                  aria-expanded={showCitePopover}
+                  onClick={() => {
+                    if (!showCitePopover) snapshotSelection();
+                    setCiteError('');
+                    setCitePopoverKey(showCitePopover ? null : activeKey);
+                  }}
+                >
+                  + Cite
+                </button>
+              </div>
 
-            {showInlineVoice && voiceData && (
-              <div className="card" style={{ marginBottom: 12 }}>
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                  <strong>Athena Voice · Score {voiceData.score}/100</strong>
-                  <div className="row">
-                    {voiceData.polished_preview && voiceData.polished_preview !== currentText && (
-                      <button
-                        type="button"
-                        className="b sm"
-                        onClick={() => {
-                          onChangeText(activeKey, activeTitle, voiceData.polished_preview);
-                          setShowInlineVoice(false);
-                          toast('Applied Athena Voice cleanups');
-                        }}
-                      >
-                        Apply all cleanups
+              {showInlineVoice && voiceData && (
+                <div className="border-b border-border bg-secondary/35 p-4">
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                    <strong>Athena Language Polish · Clarity {voiceData.score}/100</strong>
+                    <div className="row">
+                      {voiceData.polished_preview && voiceData.polished_preview !== currentText && (
+                        <button
+                          type="button"
+                          className="b sm"
+                          onClick={() => {
+                            onChangeText(activeKey, activeTitle, voiceData.polished_preview);
+                            setShowInlineVoice(false);
+                            toast('Applied Athena Language Polish cleanups');
+                          }}
+                        >
+                          Apply all cleanups
+                        </button>
+                      )}
+                      <button type="button" className="g sm" onClick={() => setShowInlineVoice(false)}>
+                        Close
                       </button>
-                    )}
-                    <button type="button" className="g sm" onClick={() => setShowInlineVoice(false)}>
+                    </div>
+                  </div>
+                  <div className="tag" style={{ marginBottom: 8 }}>{voiceData.cadence_note}</div>
+                  {voiceData.suggestions.map((sug, i) => (
+                    <div key={i} className="orow" style={{ padding: '6px 0' }}>
+                      <div className="w" style={{ fontSize: 13 }}>
+                        <span className="badge" style={{ marginRight: 6 }}>{sug.kind}</span>
+                        <del>{sug.original}</del> → <ins>{sug.replacement}</ins>
+                        <div className="subtle">{sug.reason}</div>
+                      </div>
+                      {currentText.includes(sug.original) && (
+                        <button
+                          type="button"
+                          className="g sm"
+                          onClick={() => {
+                            onChangeText(activeKey, activeTitle, currentText.replace(sug.original, sug.replacement));
+                            toast('Applied edit');
+                          }}
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {showCitePopover && (
+                <div className="border-b border-border bg-secondary/35 p-4" role="region" aria-label="Insert citation">
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+                    <strong style={{ fontSize: 13.5 }}>Cite a reference</strong>
+                    <button type="button" className="g sm" onClick={() => setCitePopoverKey(null)}>
                       Close
                     </button>
                   </div>
-                </div>
-                <div className="tag" style={{ marginBottom: 8 }}>{voiceData.cadence_note}</div>
-                {voiceData.suggestions.map((sug, i) => (
-                  <div key={i} className="orow" style={{ padding: '6px 0' }}>
-                    <div className="w" style={{ fontSize: 13 }}>
-                      <span className="badge" style={{ marginRight: 6 }}>{sug.kind}</span>
-                      <del>{sug.original}</del> → <ins>{sug.replacement}</ins>
-                      <div className="subtle">{sug.reason}</div>
+
+                  {references.length > 0 ? (
+                    <div className="row" style={{ marginBottom: 12 }}>
+                      {references.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className="chip"
+                          onClick={() => void insertCitationKey(r.cite_key)}
+                          title={r.title}
+                        >
+                          {r.authors} ({r.year})
+                        </button>
+                      ))}
                     </div>
-                    {currentText.includes(sug.original) && (
-                      <button
-                        type="button"
-                        className="g sm"
-                        onClick={() => {
-                          onChangeText(activeKey, activeTitle, currentText.replace(sug.original, sug.replacement));
-                          toast('Applied edit');
-                        }}
-                      >
-                        Apply
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                  ) : (
+                    <p className="tag" style={{ margin: '0 0 10px' }}>
+                      No references in this project yet. Add one below to cite it immediately.
+                    </p>
+                  )}
 
-            {showCitePopover && (
-              <div className="card" style={{ marginBottom: 12 }} role="region" aria-label="Insert citation">
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-                  <strong style={{ fontSize: 13.5 }}>Cite a reference</strong>
-                  <button type="button" className="g sm" onClick={() => setCitePopoverKey(null)}>
-                    Close
-                  </button>
+                  <form onSubmit={quickAddReference} className="card-subtle">
+                    <div className="subtle" style={{ marginBottom: 8, fontWeight: 600 }}>
+                      Quick-add reference
+                    </div>
+                    <div className="row" style={{ marginBottom: 8 }}>
+                      <input
+                        type="text"
+                        value={citeAuthors}
+                        onChange={(e) => setCiteAuthors(e.target.value)}
+                        placeholder="Author(s), e.g. Sharma, R."
+                        aria-label="Reference author"
+                        style={{ flex: '2 1 160px' }}
+                      />
+                      <input
+                        type="text"
+                        value={citeYear}
+                        onChange={(e) => setCiteYear(e.target.value)}
+                        placeholder="Year"
+                        aria-label="Reference year"
+                        style={{ flex: '0 1 84px' }}
+                      />
+                    </div>
+                    <div className="row">
+                      <input
+                        type="text"
+                        value={citeTitle}
+                        onChange={(e) => setCiteTitle(e.target.value)}
+                        placeholder="Paper or book title"
+                        aria-label="Reference title"
+                        style={{ flex: '1 1 220px' }}
+                      />
+                      <button type="submit" className="b sm" disabled={citeBusy}>
+                        {citeBusy ? 'Adding…' : 'Add & cite'}
+                      </button>
+                    </div>
+                    {citeError && <div className="err">{citeError}</div>}
+                  </form>
                 </div>
+              )}
 
-                {references.length > 0 ? (
-                  <div className="row" style={{ marginBottom: 12 }}>
-                    {references.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        className="chip"
-                        onClick={() => void insertCitationKey(r.cite_key)}
-                        title={r.title}
-                      >
-                        {r.authors} ({r.year})
-                      </button>
-                    ))}
+              <div className={splitPreview ? 'grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0' : ''}>
+                <textarea
+                  ref={editorRef}
+                  className="editor border-0 rounded-none shadow-none focus-visible:outline-none"
+                  value={currentText}
+                  onChange={(e) => onChangeText(activeKey, activeTitle, e.target.value)}
+                  onSelect={captureSelection}
+                  onClick={captureSelection}
+                  onKeyUp={captureSelection}
+                  onBlur={captureSelection}
+                  placeholder="Write in your own words, use Athena Points for cited structure, or insert tables, LaTeX equations ($x^2$), and citations…"
+                  aria-label="Your writing"
+                />
+                {splitPreview && (
+                  <div
+                    className="overflow-y-auto bg-card px-6 py-6"
+                    style={{
+                      minHeight: 460,
+                      maxHeight: 680,
+                      fontFamily: 'var(--wf)',
+                      fontSize: 'var(--wsz)',
+                      lineHeight: 'var(--wlh)',
+                    }}
+                  >
+                    <div className="mb-3 font-sans text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Live formatted sheet
+                    </div>
+                    {renderPreviewBlock(activeKey, currentText)}
                   </div>
-                ) : (
-                  <p className="tag" style={{ margin: '0 0 10px' }}>
-                    No references in this project yet. Add one below to cite it immediately.
-                  </p>
                 )}
-
-                <form onSubmit={quickAddReference} className="card-subtle">
-                  <div className="subtle" style={{ marginBottom: 8, fontWeight: 600 }}>
-                    Quick-add reference
-                  </div>
-                  <div className="row" style={{ marginBottom: 8 }}>
-                    <input
-                      type="text"
-                      value={citeAuthors}
-                      onChange={(e) => setCiteAuthors(e.target.value)}
-                      placeholder="Author(s), e.g. Sharma, R."
-                      aria-label="Reference author"
-                      style={{ flex: '2 1 160px' }}
-                    />
-                    <input
-                      type="text"
-                      value={citeYear}
-                      onChange={(e) => setCiteYear(e.target.value)}
-                      placeholder="Year"
-                      aria-label="Reference year"
-                      style={{ flex: '0 1 84px' }}
-                    />
-                  </div>
-                  <div className="row">
-                    <input
-                      type="text"
-                      value={citeTitle}
-                      onChange={(e) => setCiteTitle(e.target.value)}
-                      placeholder="Paper or book title"
-                      aria-label="Reference title"
-                      style={{ flex: '1 1 220px' }}
-                    />
-                    <button type="submit" className="b sm" disabled={citeBusy}>
-                      {citeBusy ? 'Adding…' : 'Add & cite'}
-                    </button>
-                  </div>
-                  {citeError && <div className="err">{citeError}</div>}
-                </form>
               </div>
-            )}
 
-            <textarea
-              ref={editorRef}
-              className="editor"
-              value={currentText}
-              onChange={(e) => onChangeText(activeKey, activeTitle, e.target.value)}
-              onSelect={captureSelection}
-              onClick={captureSelection}
-              onKeyUp={captureSelection}
-              onBlur={captureSelection}
-              placeholder="Start writing in your own words…"
-              aria-label="Your writing"
-            />
-            <div className="meta">
-              <span>Headings: start a line with <code># </code> or <code>## </code></span>
-              <span>{wordCount(currentText)} words · {saveStatus}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/35 px-4 py-2 text-[12.5px] text-muted-foreground">
+                <span>
+                  Supports <code># Heading</code>, <code>**bold**</code>, <code>*italic*</code>, and inline math <code>$a^2 + b^2 = c^2$</code>
+                </span>
+                <span className="tabular-nums">{wordCount(currentText)} words · {saveStatus}</span>
+              </div>
             </div>
 
             {figures.length > 0 && (

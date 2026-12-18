@@ -6,11 +6,17 @@ import urllib.request
 from app.core.config import settings
 
 STOPWORDS = {
-    "about", "after", "among", "and", "are", "because", "been", "being", "between",
-    "could", "during", "each", "from", "have", "having", "into", "more", "most",
-    "other", "over", "research", "study", "that", "their", "them", "then", "there",
-    "these", "they", "this", "those", "through", "under", "using", "were", "what",
-    "when", "where", "which", "while", "with", "would", "your",
+    "about", "across", "after", "among", "and", "are", "because", "been", "being",
+    "between", "both", "but", "can", "could", "did", "does", "doing", "done",
+    "during", "each", "examine", "examining", "experienced", "experiences", "explore",
+    "exploring", "for", "from", "had", "has", "have", "having", "how", "into",
+    "investigate", "investigating", "its", "may", "might", "more", "most", "nor",
+    "not", "onto", "other", "our", "over", "paper", "research", "role", "should",
+    "study", "studies", "than", "that", "the", "their", "them", "then", "there",
+    "these", "they", "this", "those", "through", "toward", "towards", "under",
+    "understand", "understanding", "upon", "use", "used", "using", "was", "were",
+    "what", "when", "where", "which", "while", "who", "whom", "whose", "why",
+    "will", "with", "within", "without", "would", "yet", "your",
 }
 
 DISCUSS_PROMPTS = {
@@ -656,6 +662,32 @@ def audit_manuscript(
     }
 
 
+def _extract_concept_phrases(text: str, limit: int = 4) -> list[str]:
+    """Extract clean, human-readable 1-2 word concept phrases without stopwords."""
+    raw_clauses = re.split(r"[,.;:!?]+|\b(?:and|or|during|under|while|with|through|between|among|in)\b", (text or ""), flags=re.IGNORECASE)
+    phrases: list[str] = []
+    seen_tokens: set[str] = set()
+
+    for clause in raw_clauses:
+        words = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}", clause) if w.lower() not in STOPWORDS]
+        if not words:
+            continue
+        # Prefer 2-word noun phrases when available, skipping already-captured terms
+        if len(words) >= 2:
+            pair = words[:2]
+            low_pair = {w.lower() for w in pair}
+            if not low_pair.issubset(seen_tokens):
+                seen_tokens.update(low_pair)
+                phrases.append(" ".join(w.capitalize() for w in pair))
+        elif words[0].lower() not in seen_tokens:
+            seen_tokens.add(words[0].lower())
+            phrases.append(words[0].capitalize())
+        if len(phrases) >= limit:
+            break
+
+    return phrases
+
+
 def generate_concept_map(
     title: str,
     topic: str,
@@ -733,10 +765,14 @@ def generate_concept_map(
 
     # Grounded deterministic concept map builder
     focus = (topic or title or "Core research focus").strip()
-    terms = _tokens(focus)
-    c1 = terms[0].capitalize() if len(terms) > 0 else "Primary Construct"
-    c2 = terms[1].capitalize() if len(terms) > 1 else "Contextual Factor"
-    c3 = terms[2].capitalize() if len(terms) > 2 else "Outcome Variable"
+    phrases = _extract_concept_phrases(focus, limit=4)
+    if len(phrases) < 2 and title:
+        for extra in _extract_concept_phrases(title, limit=3):
+            if extra not in phrases:
+                phrases.append(extra)
+    c1 = phrases[0] if len(phrases) > 0 else "Core Phenomenon"
+    c2 = phrases[1] if len(phrases) > 1 else "Contextual Factors"
+    c3 = phrases[2] if len(phrases) > 2 else "Observed Outcomes"
 
     evidence_lines = _rank_lines_for_query(files, focus, limit=6)
 
@@ -754,9 +790,9 @@ def generate_concept_map(
         },
         {
             "id": "n_c1",
-            "label": f"{c1} & {c2}",
+            "label": c1[:48],
             "role": "concept",
-            "summary": f"Core conceptual relationship between {c1.lower()} and {c2.lower()}.",
+            "summary": f"Primary focus around {c1.lower()} in this study.",
             "file_id": None,
             "filename": None,
             "line": None,
@@ -765,9 +801,9 @@ def generate_concept_map(
         },
         {
             "id": "n_c2",
-            "label": f"{c3} Mechanisms",
+            "label": f"{c2} & {c3}"[:48] if len(phrases) >= 3 else c2[:48],
             "role": "concept",
-            "summary": f"How {c3.lower()} shifts across your study population or setting.",
+            "summary": f"How {c2.lower()} relates to {c3.lower()} across your evidence.",
             "file_id": None,
             "filename": None,
             "line": None,

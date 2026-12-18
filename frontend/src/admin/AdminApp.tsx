@@ -1,5 +1,22 @@
+import { FolderSearch, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BrandLogo from '../components/BrandLogo';
+import { Alert } from '../components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog';
+import { Button } from '../components/ui/button';
+import { Dialog, DialogFooter } from '../components/ui/dialog';
+import { Empty } from '../components/ui/empty';
+import { ErrorState } from '../components/ui/error-state';
+import { AdminSkeleton } from '../components/ui/page-skeletons';
 import { applyThemeMode } from '../lib/docEngine';
 import {
   type ActionItemRow,
@@ -77,6 +94,13 @@ export default function AdminApp() {
   const [newProjectId, setNewProjectId] = useState<string>('');
 
   const [busyMsg, setBusyMsg] = useState('');
+  const [loadErr, setLoadErr] = useState('');
+  const [resetPwUser, setResetPwUser] = useState<AdminUserRow | null>(null);
+  const [resetPwValue, setResetPwValue] = useState('');
+  const [resetPwErr, setResetPwErr] = useState('');
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<AdminUserRow | null>(null);
+  const [confirmDeleteProj, setConfirmDeleteProj] = useState<AdminProjectRow | null>(null);
+  const [modalBusy, setModalBusy] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -87,19 +111,25 @@ export default function AdminApp() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    const [ov, us, pr, ac, lg] = await Promise.all([
-      adminApi.overview(),
-      adminApi.users(),
-      adminApi.projects(),
-      adminApi.actionItems(),
-      adminApi.logs({ limit: 120 }),
-    ]);
-    setOverview(ov);
-    setControlsDraft(ov.controls);
-    setUsers(us);
-    setProjects(pr);
-    setActions(ac);
-    setLogs(lg);
+    setLoadErr('');
+    try {
+      const [ov, us, pr, ac, lg] = await Promise.all([
+        adminApi.overview(),
+        adminApi.users(),
+        adminApi.projects(),
+        adminApi.actionItems(),
+        adminApi.logs({ limit: 120 }),
+      ]);
+      setOverview(ov);
+      setControlsDraft(ov.controls);
+      setUsers(us);
+      setProjects(pr);
+      setActions(ac);
+      setLogs(lg);
+    } catch (err: unknown) {
+      setLoadErr(err instanceof Error ? err.message : 'Could not load Master Control telemetry');
+      throw err;
+    }
   }, []);
 
   useEffect(() => {
@@ -251,26 +281,40 @@ export default function AdminApp() {
     }
   }
 
-  async function resetUserPassword(u: AdminUserRow) {
-    const next = window.prompt(`Enter new temporary password (min 8 chars) for ${u.email}:`);
-    if (!next) return;
+  async function submitResetUserPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetPwUser) return;
+    if (resetPwValue.trim().length < 8) {
+      setResetPwErr('Temporary password must be at least 8 characters.');
+      return;
+    }
+    setModalBusy(true);
+    setResetPwErr('');
     try {
-      await adminApi.updateUser(u.id, { reset_password: next });
+      await adminApi.updateUser(resetPwUser.id, { reset_password: resetPwValue });
       await refreshAll();
-      toast(`Password reset for ${u.email}`);
+      toast(`Password reset for ${resetPwUser.email}`);
+      setResetPwUser(null);
+      setResetPwValue('');
     } catch (err: unknown) {
-      toast(err instanceof Error ? err.message : 'Password reset failed');
+      setResetPwErr(err instanceof Error ? err.message : 'Password reset failed');
+    } finally {
+      setModalBusy(false);
     }
   }
 
-  async function removeUser(u: AdminUserRow) {
-    if (!window.confirm(`Delete user ${u.email} and all of their projects permanently?`)) return;
+  async function confirmRemoveUser() {
+    if (!confirmDeleteUser) return;
+    setModalBusy(true);
     try {
-      await adminApi.deleteUser(u.id);
+      await adminApi.deleteUser(confirmDeleteUser.id);
       await refreshAll();
-      toast(`Deleted ${u.email}`);
+      toast(`Deleted ${confirmDeleteUser.email}`);
+      setConfirmDeleteUser(null);
     } catch (err: unknown) {
       toast(err instanceof Error ? err.message : 'Could not delete user');
+    } finally {
+      setModalBusy(false);
     }
   }
 
@@ -294,14 +338,18 @@ export default function AdminApp() {
     }
   }
 
-  async function removeProject(p: AdminProjectRow) {
-    if (!window.confirm(`Delete project "${p.title}" permanently?`)) return;
+  async function confirmRemoveProject() {
+    if (!confirmDeleteProj) return;
+    setModalBusy(true);
     try {
-      await adminApi.deleteProject(p.id);
+      await adminApi.deleteProject(confirmDeleteProj.id);
       await refreshAll();
-      toast(`Deleted project "${p.title}"`);
+      toast(`Deleted project "${confirmDeleteProj.title}"`);
+      setConfirmDeleteProj(null);
     } catch (err: unknown) {
       toast(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setModalBusy(false);
     }
   }
 
@@ -314,11 +362,7 @@ export default function AdminApp() {
   }
 
   if (booting) {
-    return (
-      <main className="page-wrap">
-        <p className="tag">Connecting to Master Control (:8001)…</p>
-      </main>
-    );
+    return <AdminSkeleton />;
   }
 
   if (!adminUser) {
@@ -569,6 +613,15 @@ export default function AdminApp() {
       )}
 
       <main className="main">
+        {loadErr && (
+          <div className="mb-4">
+            <ErrorState
+              title="Telemetry refresh failed"
+              message={loadErr}
+              onRetry={() => void refreshAll().catch(() => {})}
+            />
+          </div>
+        )}
         {view === 'command' && overview && controlsDraft && (
           <div>
             <div className="top">
@@ -587,28 +640,28 @@ export default function AdminApp() {
             <div className="kpi-grid">
               <div className="card kpi-card">
                 <div className="subtle">Users</div>
-                <div className="kpi-val">{overview.counts.users}</div>
-                <div className="subtle">{overview.counts.active_users} active · {overview.counts.suspended_users} suspended</div>
+                <div className="kpi-val tabular-nums">{overview.counts.users}</div>
+                <div className="subtle tabular-nums">{overview.counts.active_users} active · {overview.counts.suspended_users} suspended</div>
               </div>
               <div className="card kpi-card">
                 <div className="subtle">Research Projects</div>
-                <div className="kpi-val">{overview.counts.projects}</div>
-                <div className="subtle">{overview.counts.proposals} proposal · {overview.counts.full_studies} full study</div>
+                <div className="kpi-val tabular-nums">{overview.counts.projects}</div>
+                <div className="subtle tabular-nums">{overview.counts.proposals} proposal · {overview.counts.full_studies} full study</div>
               </div>
               <div className="card kpi-card">
                 <div className="subtle">Drafted Words</div>
-                <div className="kpi-val">{overview.counts.words.toLocaleString()}</div>
-                <div className="subtle">{overview.counts.references} citations tracked</div>
+                <div className="kpi-val tabular-nums">{overview.counts.words.toLocaleString()}</div>
+                <div className="subtle tabular-nums">{overview.counts.references} citations tracked</div>
               </div>
               <div className="card kpi-card">
                 <div className="subtle">Sources &amp; Figures</div>
-                <div className="kpi-val">{overview.counts.source_files}</div>
-                <div className="subtle">{overview.counts.figures} tables/charts · {overview.counts.disk_kb} KB</div>
+                <div className="kpi-val tabular-nums">{overview.counts.source_files}</div>
+                <div className="subtle tabular-nums">{overview.counts.figures} tables/charts · {overview.counts.disk_kb} KB</div>
               </div>
               <div className="card kpi-card">
                 <div className="subtle">Open Action Items</div>
-                <div className="kpi-val">{overview.counts.open_action_items}</div>
-                <div className="subtle">{overview.counts.blocked_action_items} blocked</div>
+                <div className="kpi-val tabular-nums">{overview.counts.open_action_items}</div>
+                <div className="subtle tabular-nums">{overview.counts.blocked_action_items} blocked</div>
               </div>
             </div>
 
@@ -618,7 +671,7 @@ export default function AdminApp() {
                 <span className="subtle">{busyMsg || 'Changes apply immediately to Port :8000'}</span>
               </div>
 
-              <div className="split" style={{ gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="row" style={{ marginBottom: 12, cursor: 'pointer' }}>
                     <input
@@ -809,7 +862,25 @@ export default function AdminApp() {
             </div>
 
             {filteredActions.length === 0 ? (
-              <div className="card"><p className="tag" style={{ margin: 0 }}>No action items match these filters.</p></div>
+              <Empty
+                icon={<FolderSearch className="size-5" aria-hidden="true" />}
+                title="No action items match these filters"
+                description="Reset status, priority, or search filters to view all tracked items."
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setActionStatus('all');
+                      setActionPriority('all');
+                      setActionQuery('');
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    Clear filters
+                  </Button>
+                }
+              />
             ) : (
               filteredActions.map((item) => (
                 <div key={item.id} className="card" style={{ marginBottom: 12 }}>
@@ -861,79 +932,103 @@ export default function AdminApp() {
                 value={userQuery}
                 onChange={(e) => setUserQuery(e.target.value)}
                 placeholder="Search users by email or name…"
-                style={{ width: 250, minHeight: 36 }}
+                aria-label="Search users"
+                className="w-full sm:w-64"
+                style={{ minHeight: 36 }}
               />
             </div>
 
-            <div className="card" style={{ overflowX: 'auto' }}>
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Researcher</th>
-                    <th>Plan</th>
-                    <th>Projects</th>
-                    <th>Status</th>
-                    <th>Controls</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredUsers.map((u) => (
-                    <tr key={u.id}>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{u.name || 'Unnamed'}</div>
-                        <div className="subtle">{u.email}</div>
-                      </td>
-                      <td>
-                        <select
-                          aria-label={`Plan for ${u.email}`}
-                          value={u.plan}
-                          onChange={(e) => void updateUserRow(u, { plan: e.target.value })}
-                          style={{ width: 130, minHeight: 32, padding: '4px 8px' }}
-                        >
-                          <option value="free">Free</option>
-                          <option value="pro">Pro</option>
-                          <option value="institutional">Institutional</option>
-                        </select>
-                      </td>
-                      <td>{u.projects_count}</td>
-                      <td>
-                        <div className="row">
-                          <span className={`badge ${u.is_active ? 'ok' : 'warn'}`}>
-                            {u.is_active ? 'Active' : 'Suspended'}
-                          </span>
-                          {u.is_admin && <span className="badge">Admin</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="row">
-                          <button
-                            type="button"
-                            className="g sm"
-                            onClick={() => void updateUserRow(u, { is_active: !u.is_active })}
-                          >
-                            {u.is_active ? 'Suspend' : 'Activate'}
-                          </button>
-                          <button
-                            type="button"
-                            className="g sm"
-                            onClick={() => void updateUserRow(u, { is_admin: !u.is_admin })}
-                          >
-                            {u.is_admin ? 'Revoke Admin' : 'Make Admin'}
-                          </button>
-                          <button type="button" className="g sm" onClick={() => void resetUserPassword(u)}>
-                            Reset PW
-                          </button>
-                          {u.id !== adminUser.id && (
-                            <button type="button" className="g sm danger" onClick={() => void removeUser(u)}>
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </td>
+            <div tabIndex={0} aria-label="Users table" className="card table-scroll-wrap">
+              {filteredUsers.length === 0 ? (
+                <Empty
+                  icon={<FolderSearch className="size-5" aria-hidden="true" />}
+                  title="No matching researchers"
+                  description="Clear the search filter to see all registered researcher accounts."
+                  action={
+                    <Button variant="outline" size="sm" onClick={() => setUserQuery('')}>
+                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                      Clear search
+                    </Button>
+                  }
+                />
+              ) : (
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Researcher</th>
+                      <th>Plan</th>
+                      <th className="text-right">Projects</th>
+                      <th>Status</th>
+                      <th>Controls</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filteredUsers.map((u) => (
+                      <tr key={u.id}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{u.name || 'Unnamed'}</div>
+                          <div className="subtle">{u.email}</div>
+                        </td>
+                        <td>
+                          <select
+                            aria-label={`Plan for ${u.email}`}
+                            value={u.plan}
+                            onChange={(e) => void updateUserRow(u, { plan: e.target.value })}
+                            style={{ width: 130, minHeight: 32, padding: '4px 8px' }}
+                          >
+                            <option value="free">Free</option>
+                            <option value="pro">Pro</option>
+                            <option value="institutional">Institutional</option>
+                          </select>
+                        </td>
+                        <td className="text-right tabular-nums">{u.projects_count}</td>
+                        <td>
+                          <div className="row">
+                            <span className={`badge ${u.is_active ? 'ok' : 'warn'}`}>
+                              {u.is_active ? 'Active' : 'Suspended'}
+                            </span>
+                            {u.is_admin && <span className="badge">Admin</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="row">
+                            <button
+                              type="button"
+                              className="g sm"
+                              onClick={() => void updateUserRow(u, { is_active: !u.is_active })}
+                            >
+                              {u.is_active ? 'Suspend' : 'Activate'}
+                            </button>
+                            <button
+                              type="button"
+                              className="g sm"
+                              onClick={() => void updateUserRow(u, { is_admin: !u.is_admin })}
+                            >
+                              {u.is_admin ? 'Revoke Admin' : 'Make Admin'}
+                            </button>
+                            <button
+                              type="button"
+                              className="g sm"
+                              onClick={() => {
+                                setResetPwUser(u);
+                                setResetPwValue('');
+                                setResetPwErr('');
+                              }}
+                            >
+                              Reset PW
+                            </button>
+                            {u.id !== adminUser.id && (
+                              <button type="button" className="g sm danger" onClick={() => setConfirmDeleteUser(u)}>
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         )}
@@ -952,64 +1047,80 @@ export default function AdminApp() {
                 value={projQuery}
                 onChange={(e) => setProjQuery(e.target.value)}
                 placeholder="Search title, topic, or owner…"
-                style={{ width: 250, minHeight: 36 }}
+                aria-label="Search projects"
+                className="w-full sm:w-64"
+                style={{ minHeight: 36 }}
               />
             </div>
 
-            <div className="card" style={{ overflowX: 'auto' }}>
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Study</th>
-                    <th>Owner</th>
-                    <th>Stage</th>
-                    <th>Metrics</th>
-                    <th>Controls</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredProjects.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>#{p.id} · {p.title}</div>
-                        <div className="subtle">{p.doc_type.replace('_', ' ')} · {p.method}</div>
-                      </td>
-                      <td><div className="subtle">{p.owner_email}</div></td>
-                      <td>
-                        <select
-                          aria-label={`Stage for project ${p.id}`}
-                          value={p.stage}
-                          onChange={(e) => void updateProjectStage(p, e.target.value)}
-                          style={{ width: 120, minHeight: 32, padding: '4px 8px' }}
-                        >
-                          <option value="proposal">Proposal</option>
-                          <option value="drafting">Drafting</option>
-                          <option value="review">Review</option>
-                          <option value="completed">Completed</option>
-                        </select>
-                      </td>
-                      <td>
-                        <div className="subtle">
-                          {p.word_count} words · {p.files_count} src · {p.figures_count} fig · {p.concept_nodes_count} nodes
-                        </div>
-                      </td>
-                      <td>
-                        <div className="row">
-                          <button type="button" className="g sm" onClick={() => void triggerProjectAthena(p)}>
-                            Athena Audit
-                          </button>
-                          <button type="button" className="g sm" onClick={() => queueActionForProject(p)}>
-                            + Action Item
-                          </button>
-                          <button type="button" className="g sm danger" onClick={() => void removeProject(p)}>
-                            Delete
-                          </button>
-                        </div>
-                      </td>
+            <div tabIndex={0} aria-label="Projects table" className="card table-scroll-wrap">
+              {filteredProjects.length === 0 ? (
+                <Empty
+                  icon={<FolderSearch className="size-5" aria-hidden="true" />}
+                  title="No matching studies"
+                  description="Clear the search filter to view all projects."
+                  action={
+                    <Button variant="outline" size="sm" onClick={() => setProjQuery('')}>
+                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                      Clear search
+                    </Button>
+                  }
+                />
+              ) : (
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Study</th>
+                      <th>Owner</th>
+                      <th>Stage</th>
+                      <th>Metrics</th>
+                      <th>Controls</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filteredProjects.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>#{p.id} · {p.title}</div>
+                          <div className="subtle">{p.doc_type.replace('_', ' ')} · {p.method}</div>
+                        </td>
+                        <td><div className="subtle">{p.owner_email}</div></td>
+                        <td>
+                          <select
+                            aria-label={`Stage for project ${p.id}`}
+                            value={p.stage}
+                            onChange={(e) => void updateProjectStage(p, e.target.value)}
+                            style={{ width: 120, minHeight: 32, padding: '4px 8px' }}
+                          >
+                            <option value="proposal">Proposal</option>
+                            <option value="drafting">Drafting</option>
+                            <option value="review">Review</option>
+                            <option value="completed">Completed</option>
+                          </select>
+                        </td>
+                        <td>
+                          <div className="subtle tabular-nums">
+                            {p.word_count} words · {p.files_count} src · {p.figures_count} fig · {p.concept_nodes_count} nodes
+                          </div>
+                        </td>
+                        <td>
+                          <div className="row">
+                            <button type="button" className="g sm" onClick={() => void triggerProjectAthena(p)}>
+                              Athena Audit
+                            </button>
+                            <button type="button" className="g sm" onClick={() => queueActionForProject(p)}>
+                              + Action Item
+                            </button>
+                            <button type="button" className="g sm danger" onClick={() => setConfirmDeleteProj(p)}>
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         )}
@@ -1045,9 +1156,26 @@ export default function AdminApp() {
               </div>
             </div>
 
-            <div className="card" style={{ overflowX: 'auto' }}>
+            <div tabIndex={0} aria-label="Activity log table" className="card table-scroll-wrap">
               {filteredLogs.length === 0 ? (
-                <p className="tag" style={{ margin: 0 }}>No activity entries match your filters.</p>
+                <Empty
+                  icon={<FolderSearch className="size-5" aria-hidden="true" />}
+                  title="No activity entries match your filters"
+                  description="Reset the category or search filter to view recent Researcher Studio and Master Control events."
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setLogCategory('all');
+                        setLogQuery('');
+                      }}
+                    >
+                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                      Clear filters
+                    </Button>
+                  }
+                />
               ) : (
                 <table className="admin-table">
                   <thead>
@@ -1062,8 +1190,8 @@ export default function AdminApp() {
                   <tbody>
                     {filteredLogs.map((row) => (
                       <tr key={row.id}>
-                        <td className="subtle">{new Date(row.created_at).toLocaleString()}</td>
-                        <td><span className={`badge ${row.port === 8001 ? 'ok' : ''}`}>:{row.port}</span></td>
+                        <td className="subtle tabular-nums whitespace-nowrap">{new Date(row.created_at).toLocaleString()}</td>
+                        <td><span className={`badge tabular-nums ${row.port === 8001 ? 'ok' : ''}`}>:{row.port}</span></td>
                         <td>
                           <div style={{ fontWeight: 500 }}>{row.actor_email}</div>
                           <div className="subtle">{row.category}</div>
@@ -1079,6 +1207,99 @@ export default function AdminApp() {
           </div>
         )}
       </main>
+
+      <Dialog
+        open={Boolean(resetPwUser)}
+        onClose={() => {
+          if (!modalBusy) setResetPwUser(null);
+        }}
+        title="Reset researcher password"
+        description={resetPwUser ? `Set a new temporary password (minimum 8 characters) for ${resetPwUser.email}.` : undefined}
+      >
+        <form onSubmit={submitResetUserPassword} className="flex flex-col gap-3">
+          <div className="field mb-0">
+            <label htmlFor="adm-reset-pw">Temporary password</label>
+            <input
+              id="adm-reset-pw"
+              type="password"
+              value={resetPwValue}
+              onChange={(e) => setResetPwValue(e.target.value)}
+              minLength={8}
+              required
+              placeholder="At least 8 characters"
+            />
+          </div>
+          {resetPwErr && <Alert variant="err">{resetPwErr}</Alert>}
+          <DialogFooter className="mt-2">
+            <Button variant="outline" size="sm" onClick={() => setResetPwUser(null)} disabled={modalBusy}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={modalBusy}>
+              {modalBusy ? 'Saving…' : 'Update password'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <AlertDialog
+        open={Boolean(confirmDeleteUser)}
+        onOpenChange={(open) => {
+          if (!open && !modalBusy) setConfirmDeleteUser(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete researcher account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDeleteUser
+                ? `Permanently delete ${confirmDeleteUser.email} and all of their projects, files, and references?`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={modalBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={modalBusy}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRemoveUser();
+              }}
+            >
+              {modalBusy ? 'Deleting…' : 'Delete user'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(confirmDeleteProj)}
+        onOpenChange={(open) => {
+          if (!open && !modalBusy) setConfirmDeleteProj(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete project permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDeleteProj
+                ? `Remove "${confirmDeleteProj.title}" (#${confirmDeleteProj.id}) and all associated sections and files?`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={modalBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={modalBusy}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRemoveProject();
+              }}
+            >
+              {modalBusy ? 'Deleting…' : 'Delete project'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {toastMsg && <div className="toast" role="status" aria-live="polite">{toastMsg}</div>}
     </div>

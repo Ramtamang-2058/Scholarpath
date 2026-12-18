@@ -1,7 +1,14 @@
+import { BarChart3, BookOpen, ChevronRight, FileCheck2, GitBranch, PenLine, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api/client';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { Progress } from './ui/progress';
 import { type SectionDef, wordCount } from '../lib/docEngine';
 import type { ProjectDetail } from '../lib/types';
+
+const BACKMATTER_KEYS = new Set(['acknowledgments', 'declarations', 'cover_letter']);
 
 export default function StageHomeView({
   detail,
@@ -35,6 +42,16 @@ export default function StageHomeView({
     return wordCount(textMap[sec.key] || '');
   }
 
+  const totalWords = sections.reduce((acc, sec) => acc + wordsFor(sec), 0);
+  const startedSections = sections.filter((s) => wordsFor(s) > 0).length;
+  const coreSections = sections.filter((s) => !BACKMATTER_KEYS.has(s.key));
+  const nextSection =
+    coreSections.find((s) => wordsFor(s) === 0) ||
+    sections.find((s) => wordsFor(s) === 0) ||
+    coreSections[0] ||
+    sections[0];
+  const nextWords = nextSection ? wordsFor(nextSection) : 0;
+
   async function promote() {
     setPromoting(true);
     try {
@@ -60,25 +77,74 @@ export default function StageHomeView({
     onNavigate('write', key);
   }
 
+  const tools = [
+    {
+      id: 'playground',
+      title: 'Discussion & Mindmap',
+      desc: 'Sketch topic concepts and Yes/No source links',
+      meta: `${mapNodes} node${mapNodes === 1 ? '' : 's'}`,
+      icon: GitBranch,
+      onClick: () => onNavigate('playground'),
+    },
+    {
+      id: 'sources',
+      title: 'Sources & Screening',
+      desc: 'Upload papers and inspect line-level evidence',
+      meta: `${activeFiles} source${activeFiles === 1 ? '' : 's'}`,
+      icon: BookOpen,
+      onClick: () => onNavigate('sources'),
+    },
+    ...(!isProposal
+      ? [
+          {
+            id: 'data',
+            title: 'Data & Analysis Lab',
+            desc: 'Run local Excel/SPSS formulas, charts & datasets',
+            meta: `${detail.figures.length} figure${detail.figures.length === 1 ? '' : 's'}`,
+            icon: BarChart3,
+            onClick: () => onNavigate('data'),
+          },
+          {
+            id: 'settings',
+            title: 'University Template & Export',
+            desc: 'Match .docx styles, run Athena verification & export',
+            meta: project.template_json?.custom_template_name ? 'Template set' : 'Default style',
+            icon: FileCheck2,
+            onClick: () => onNavigate('settings'),
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div>
-      <div className="top">
-        <div>
-          <div className="badge" style={{ marginBottom: 8 }}>
+    <div className="flex flex-col gap-6">
+      {/* Header with single primary CTA */}
+      <div className="top mb-0">
+        <div className="min-w-0">
+          <Badge className="mb-2">
             {isProposal ? 'Stage 1 · Proposal Studio' : `Stage 2 · ${project.doc_type.replace('_', ' ')} Studio`}
-          </div>
+          </Badge>
           <h1>{project.title}</h1>
-          <p className="hint" style={{ marginBottom: 0 }}>
-            {project.topic || 'Open one focused room at a time. When you finish a room, close it and step into the next.'}
+          <p className="hint mb-0">
+            {project.topic || 'Select any section in your outline to write, or open a research tool below.'}
           </p>
         </div>
-        <button type="button" className="g sm" onClick={() => setShowAddSec(!showAddSec)}>
-          + Add section
-        </button>
+        <div className="row shrink-0">
+          <Button variant="outline" size="sm" onClick={() => setShowAddSec(!showAddSec)}>
+            <Plus className="size-3.5" aria-hidden="true" />
+            Add section
+          </Button>
+          {nextSection && (
+            <Button size="sm" onClick={() => onNavigate('write', nextSection.key)}>
+              <PenLine className="size-3.5" aria-hidden="true" />
+              {nextWords > 0 ? `Continue ${nextSection.title}` : `Write ${nextSection.title}`}
+            </Button>
+          )}
+        </div>
       </div>
 
       {showAddSec && (
-        <form className="card row" onSubmit={addCustomSection} style={{ marginBottom: 18 }}>
+        <form className="card row" onSubmit={addCustomSection}>
           <input
             type="text"
             value={newSecTitle}
@@ -86,129 +152,136 @@ export default function StageHomeView({
             placeholder="New section title (e.g. Ethical Reflections, Case Context)…"
             aria-label="New section title"
           />
-          <button type="submit" className="b sm">Create &amp; open</button>
-          <button type="button" className="g sm" onClick={() => setShowAddSec(false)}>Cancel</button>
+          <Button type="submit" size="sm">Create &amp; open</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowAddSec(false)}>
+            Cancel
+          </Button>
         </form>
       )}
 
-      {isProposal ? (
-        <>
-          <div className="room-grid" style={{ marginBottom: 20 }}>
-            <div className="card room-card">
-              <div className="subtle">Room A · Think &amp; Connect</div>
-              <h2>Discussion &amp; Mindmap</h2>
-              <p className="tag">
-                Sketch your topic and inspect Yes/No source links ({mapNodes} node{mapNodes === 1 ? '' : 's'}).
-              </p>
-              <button type="button" className="b sm" onClick={() => onNavigate('playground')}>
-                Open Mindmap
-              </button>
-            </div>
+      {/* Sections Outline List (kept cleanly separate from Research Tools) */}
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
+          <div className="flex flex-col gap-0.5">
+            <CardTitle>{isProposal ? 'Proposal outline' : 'Manuscript outline'}</CardTitle>
+            <CardDescription className="tabular-nums">
+              {startedSections} of {sections.length} sections started · {totalWords.toLocaleString()} total words
+            </CardDescription>
+          </div>
+          <div className="w-full sm:w-44">
+            <Progress
+              value={sections.length > 0 ? (startedSections / sections.length) * 100 : 0}
+              label="Manuscript outline completion"
+            />
+          </div>
+        </CardHeader>
 
+        <CardContent className="p-0">
+          <div className="divide-y divide-border">
             {sections.map((s, idx) => {
               const wc = wordsFor(s);
+              const hasProposalBrief = s.key === 'intro' && Boolean(detail.section_states['intro']?.brief_text);
+              const isNext = nextSection?.key === s.key;
               return (
-                <div key={s.key} className="card room-card">
-                  <div className="row" style={{ justifyContent: 'space-between' }}>
-                    <span className="subtle">Proposal {idx + 1}</span>
-                    <span className={`badge ${wc > 0 ? 'ok' : ''}`}>{wc > 0 ? `${wc} words` : 'Not started'}</span>
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => onNavigate('write', s.key)}
+                  className="group flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-secondary/55 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                >
+                  <span
+                    className={`d ${wc > 0 ? 'f' : isNext ? 'cur' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span className="w-6 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[14.5px] font-semibold text-foreground group-hover:text-primary">
+                        {s.title}
+                      </span>
+                      {hasProposalBrief && <Badge variant="ok">Proposal linked</Badge>}
+                    </div>
+                    <div className="truncate text-[12.5px] text-muted-foreground">
+                      {s.hint}
+                    </div>
                   </div>
-                  <h2>{s.title}</h2>
-                  <p className="tag">{s.hint}</p>
-                  <button type="button" className={wc > 0 ? 'g sm' : 'b sm'} onClick={() => onNavigate('write', s.key)}>
-                    {wc > 0 ? 'Continue writing' : 'Open section'}
-                  </button>
-                </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <Badge variant={wc > 0 ? 'ok' : 'default'} className="tabular-nums">
+                      {wc > 0 ? `${wc.toLocaleString()} words` : 'Empty'}
+                    </Badge>
+                    <ChevronRight
+                      className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </button>
               );
             })}
           </div>
+        </CardContent>
+      </Card>
 
-          <div className="okbox" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <div>
-              <strong>Finished your Proposal?</strong> Unlock the full study workspace while keeping this exact project and carrying your brief into Introduction.
-            </div>
-            <div className="row">
-              <select
-                value={promoteTarget}
-                onChange={(e) => setPromoteTarget(e.target.value as typeof promoteTarget)}
-                aria-label="Choose full study type"
-                style={{ width: 175, minHeight: 36 }}
-              >
-                <option value="thesis">Thesis / Dissertation</option>
-                <option value="research_paper">Research paper</option>
-                <option value="manuscript">Journal manuscript</option>
-              </select>
-              <button type="button" className="b sm" onClick={promote} disabled={promoting}>
-                {promoting ? 'Unlocking…' : 'Unlock full study →'}
-              </button>
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="room-grid">
-          <div className="card room-card">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span className="subtle">Room 1 · Concept &amp; Discuss</span>
-              <span className="badge">{mapNodes} nodes</span>
-            </div>
-            <h2>Discussion &amp; Mindmap</h2>
-            <p className="tag">
-              Interactive Yes/No concept map linked to your scanned sources.
-            </p>
-            <button type="button" className="g sm" onClick={() => onNavigate('playground')}>
-              Open Mindmap
-            </button>
-          </div>
-
-          <div className="card room-card">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span className="subtle">Room 2 · Research Data</span>
-              <span className="badge">{activeFiles} source{activeFiles === 1 ? '' : 's'}</span>
-            </div>
-            <h2>Data &amp; Analysis Lab</h2>
-            <p className="tag">
-              Run Excel/SPSS formulas, generate figures, and organize qualitative themes.
-            </p>
-            <button type="button" className="g sm" onClick={() => onNavigate('data')}>
-              Open Data Lab
-            </button>
-          </div>
-
-          {sections.map((s, idx) => {
-            const wc = wordsFor(s);
-            const hasProposalBrief = s.key === 'intro' && Boolean(detail.section_states['intro']?.brief_text);
+      {/* Separate Research Tools Section */}
+      <section className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="m-0">Research tools</h2>
+          <span className="subtle">Supporting rooms outside your manuscript sections</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {tools.map((tool) => {
+            const Icon = tool.icon;
             return (
-              <div key={s.key} className="card room-card">
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span className="subtle">Section {idx + 1}</span>
-                  <div className="row">
-                    {hasProposalBrief && <span className="badge ok">Proposal linked</span>}
-                    <span className={`badge ${wc > 0 ? 'ok' : ''}`}>{wc > 0 ? `${wc} words` : 'Empty'}</span>
-                  </div>
+              <button
+                key={tool.id}
+                type="button"
+                onClick={tool.onClick}
+                className="card group flex items-center gap-3.5 text-left transition-colors hover:border-primary/60 hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
+                  <Icon className="size-4" aria-hidden="true" />
                 </div>
-                <h2>{s.title}</h2>
-                <p className="tag">{s.hint}</p>
-                <button type="button" className={wc > 0 ? 'g sm' : 'b sm'} onClick={() => onNavigate('write', s.key)}>
-                  {wc > 0 ? 'Open & continue' : 'Open section'}
-                </button>
-              </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[14px] font-semibold text-foreground group-hover:text-primary">
+                      {tool.title}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                      {tool.meta}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[12.5px] text-muted-foreground">{tool.desc}</div>
+                </div>
+                <ChevronRight
+                  className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+                  aria-hidden="true"
+                />
+              </button>
             );
           })}
+        </div>
+      </section>
 
-          <div className="card room-card">
-            <div className="subtle">Finish · Template &amp; Agents</div>
-            <h2>University Template &amp; Export</h2>
-            <p className="tag">
-              Apply your university .docx styles, run Athena verification, and export.
-            </p>
-            <div className="row">
-              <button type="button" className="g sm" onClick={() => onNavigate('settings')}>
-                University Template
-              </button>
-              <button type="button" className="b sm" onClick={() => onNavigate('review')}>
-                Review &amp; Export
-              </button>
-            </div>
+      {isProposal && (
+        <div className="okbox flex flex-wrap items-center justify-between gap-3.5">
+          <div className="min-w-0 flex-1">
+            <strong>Finished your Proposal?</strong> Unlock the full study workspace while keeping this exact project and carrying your brief into Introduction.
+          </div>
+          <div className="row shrink-0">
+            <select
+              value={promoteTarget}
+              onChange={(e) => setPromoteTarget(e.target.value as typeof promoteTarget)}
+              aria-label="Choose full study type"
+              style={{ width: 175, minHeight: 36 }}
+            >
+              <option value="thesis">Thesis / Dissertation</option>
+              <option value="research_paper">Research paper</option>
+              <option value="manuscript">Journal manuscript</option>
+            </select>
+            <Button variant="outline" size="sm" onClick={promote} disabled={promoting}>
+              {promoting ? 'Unlocking…' : 'Unlock full study →'}
+            </Button>
           </div>
         </div>
       )}
