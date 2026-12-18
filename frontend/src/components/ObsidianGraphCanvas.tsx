@@ -1,18 +1,93 @@
-import { Network, RefreshCw, Search, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
+import { Eye, EyeOff, Moon, Network, RefreshCw, Search, Sparkles, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import type { ConceptMapData, ConceptNode, KnowledgeGraphAnalysis } from '../lib/types';
+import type { ConceptEdge, ConceptMapData, ConceptNode, KnowledgeGraphAnalysis } from '../lib/types';
 import { Alert } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 
-const ROLE_COLOR: Record<ConceptNode['role'], string> = {
-  question: 'var(--acc)',
-  concept: 'var(--ink)',
-  evidence: 'var(--ok)',
-  method: 'var(--mute)',
-  gap: 'var(--warn)',
-};
+function computeForceLayout(nodes: ConceptNode[], edges: ConceptEdge[], width = 920, height = 600): ConceptNode[] {
+  if (nodes.length === 0) return [];
+  const cx = width / 2;
+  const cy = height / 2;
+
+  // Deterministic seed positions around center so repeated runs feel stable
+  const pos = nodes.map((n, i) => {
+    const angle = (i / Math.max(1, nodes.length)) * Math.PI * 2;
+    const radius = 80 + (i % 4) * 45;
+    return {
+      id: n.id,
+      x: cx + Math.cos(angle) * radius,
+      y: cy + Math.sin(angle) * radius,
+      vx: 0,
+      vy: 0,
+    };
+  });
+  const indexById = new Map(pos.map((p, idx) => [p.id, idx]));
+
+  const validEdges = edges
+    .map((e) => ({ s: indexById.get(e.source), t: indexById.get(e.target) }))
+    .filter((e): e is { s: number; t: number } => e.s !== undefined && e.t !== undefined && e.s !== e.t);
+
+  const repulsion = Math.max(1800, Math.min(4800, 32000 / Math.max(4, nodes.length)));
+  const springLen = nodes.length > 25 ? 78 : 115;
+
+  for (let iter = 0; iter < 150; iter++) {
+    // 1. Repulsion between all pairs
+    for (let i = 0; i < pos.length; i++) {
+      for (let j = i + 1; j < pos.length; j++) {
+        let dx = pos[j].x - pos[i].x;
+        let dy = pos[j].y - pos[i].y;
+        let distSq = dx * dx + dy * dy;
+        if (distSq < 4) {
+          dx = 1.5;
+          dy = 1.5;
+          distSq = 4.5;
+        }
+        const dist = Math.sqrt(distSq);
+        const force = repulsion / distSq;
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+        pos[i].vx -= fx;
+        pos[i].vy -= fy;
+        pos[j].vx += fx;
+        pos[j].vy += fy;
+      }
+    }
+
+    // 2. Spring attraction along edges
+    for (const e of validEdges) {
+      const a = pos[e.s];
+      const b = pos[e.t];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const force = (dist - springLen) * 0.045;
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+      a.vx += fx;
+      a.vy += fy;
+      b.vx -= fx;
+      b.vy -= fy;
+    }
+
+    // 3. Gentle center gravity + damping
+    for (const p of pos) {
+      p.vx += (cx - p.x) * 0.012;
+      p.vy += (cy - p.y) * 0.012;
+      p.vx *= 0.82;
+      p.vy *= 0.82;
+      p.x = Math.max(48, Math.min(width - 48, p.x + p.vx));
+      p.y = Math.max(44, Math.min(height - 44, p.y + p.vy));
+    }
+  }
+
+  return nodes.map((n, idx) => ({
+    ...n,
+    x: Math.round(pos[idx].x - 70),
+    y: Math.round(pos[idx].y - 20),
+  }));
+}
 
 export default function ObsidianGraphCanvas({
   mapData,
@@ -40,6 +115,8 @@ export default function ObsidianGraphCanvas({
   const [search, setSearch] = useState('');
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [obsidianDark, setObsidianDark] = useState(true);
+  const [showAllLabels, setShowAllLabels] = useState(false);
   const [zoom, setZoom] = useState(1);
   const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
 
@@ -70,26 +147,25 @@ export default function ObsidianGraphCanvas({
 
   const query = search.trim().toLowerCase();
 
-  function runRadialForceLayout() {
-    if (mapData.nodes.length === 0) return;
-    const cx = 420;
-    const cy = 280;
-    const sorted = [...mapData.nodes].sort((a, b) => (degreeMap[b.id] || 0) - (degreeMap[a.id] || 0));
-    const laidOut = sorted.map((n, idx) => {
-      if (idx === 0) return { ...n, x: cx - 70, y: cy - 30 };
-      const ring = idx <= 6 ? 1 : 2;
-      const ringCount = ring === 1 ? Math.min(6, sorted.length - 1) : Math.max(1, sorted.length - 7);
-      const posInRing = ring === 1 ? idx - 1 : idx - 7;
-      const angle = (posInRing / ringCount) * Math.PI * 2 - Math.PI / 2;
-      const radius = ring === 1 ? 185 : 310;
-      return {
-        ...n,
-        x: Math.round(cx + Math.cos(angle) * radius - 70),
-        y: Math.round(cy + Math.sin(angle) * radius - 20),
-      };
-    });
-    onAutoLayout(laidOut);
+  function nodeColor(role: ConceptNode['role'], deg: number) {
+    if (obsidianDark) {
+      if (role === 'evidence' || role === 'question') return '#34d399'; // Obsidian emerald hub
+      if (role === 'gap') return '#f59e0b';
+      if (deg >= 2 || role === 'concept') return '#d1d5db'; // Bright concept silver
+      return '#64748b'; // Muted peripheral leaf
+    }
+    if (role === 'evidence') return 'var(--ok)';
+    if (role === 'question') return 'var(--acc)';
+    if (role === 'gap') return 'var(--warn)';
+    if (role === 'concept') return 'var(--ink)';
+    return 'var(--mute)';
   }
+
+  const canvasBg = obsidianDark ? '#1a1c20' : 'var(--surface)';
+  const canvasBorder = obsidianDark ? '#2c3038' : 'var(--line)';
+  const baseEdgeColor = obsidianDark ? '#3e434d' : 'var(--line)';
+  const labelColor = obsidianDark ? '#e5e7eb' : 'var(--ink)';
+  const muteLabelColor = obsidianDark ? '#9ca3af' : 'var(--mute)';
 
   return (
     <div className="flex flex-col gap-4">
@@ -124,6 +200,24 @@ export default function ObsidianGraphCanvas({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setObsidianDark((v) => !v)}
+            title="Toggle Obsidian dark canvas"
+          >
+            {obsidianDark ? <Sun className="size-3.5" aria-hidden="true" /> : <Moon className="size-3.5" aria-hidden="true" />}
+            {obsidianDark ? 'Light canvas' : 'Obsidian dark'}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAllLabels((v) => !v)}
+            title="Toggle all node labels"
+          >
+            {showAllLabels ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
+            {showAllLabels ? 'Focus labels' : 'All labels'}
+          </Button>
           <Button variant="outline" size="icon" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}>
             <ZoomOut className="size-3.5" aria-hidden="true" />
           </Button>
@@ -131,13 +225,18 @@ export default function ObsidianGraphCanvas({
           <Button variant="outline" size="icon" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}>
             <ZoomIn className="size-3.5" aria-hidden="true" />
           </Button>
-          <Button variant="outline" size="sm" onClick={runRadialForceLayout} disabled={mapData.nodes.length === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onAutoLayout(computeForceLayout(mapData.nodes, visibleEdges))}
+            disabled={mapData.nodes.length === 0}
+          >
             <RefreshCw className="size-3.5" aria-hidden="true" />
-            Cluster layout
+            Physics layout
           </Button>
           <Button variant="outline" size="sm" onClick={onSyncSourcesAndThemes} disabled={busy}>
             <Network className="size-3.5" aria-hidden="true" />
-            Sync sources &amp; themes
+            Sync study graph
           </Button>
           <Button size="sm" onClick={onAnalyzeGraph} disabled={busy || mapData.nodes.length === 0}>
             <Sparkles className="size-3.5" aria-hidden="true" />
@@ -146,38 +245,38 @@ export default function ObsidianGraphCanvas({
         </div>
       </div>
 
-      {/* Obsidian-style interactive SVG Graph */}
+      {/* Obsidian-style Force Constellation SVG */}
       <div
-        className="relative h-[540px] w-full overflow-auto rounded-[10px] border border-border bg-card"
+        className="relative h-[540px] w-full overflow-auto rounded-[10px]"
         style={{
-          backgroundImage: 'radial-gradient(var(--line) 1px, transparent 1px)',
-          backgroundSize: '20px 20px',
+          backgroundColor: canvasBg,
+          border: `1px solid ${canvasBorder}`,
         }}
         onPointerMove={(e) => {
           const d = dragRef.current;
           if (!d) return;
           const dx = (e.clientX - d.startX) / zoom;
           const dy = (e.clientY - d.startY) / zoom;
-          onMoveNode(d.id, Math.max(30, Math.round(d.origX + dx)), Math.max(30, Math.round(d.origY + dy)));
+          onMoveNode(d.id, Math.max(24, Math.round(d.origX + dx)), Math.max(24, Math.round(d.origY + dy)));
         }}
         onPointerUp={() => {
           dragRef.current = null;
         }}
       >
         {mapData.nodes.length === 0 ? (
-          <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            Generate a Mindmap or click <strong>Sync sources &amp; themes</strong> above to populate your Obsidian-style Knowledge Graph.
+          <div className="flex h-full items-center justify-center p-6 text-center text-sm" style={{ color: muteLabelColor }}>
+            Click <strong className="mx-1">Sync study graph</strong> or <strong className="mx-1">Generate from topic &amp; sources</strong> to build your Obsidian-style constellation.
           </div>
         ) : (
           <svg
             width={Math.round(920 * zoom)}
-            height={Math.round(640 * zoom)}
-            viewBox="0 0 920 640"
+            height={Math.round(600 * zoom)}
+            viewBox="0 0 920 600"
             className="block select-none"
             role="img"
             aria-label="Obsidian-style qualitative knowledge graph"
           >
-            {/* Edges */}
+            {/* Hairline Edges */}
             {visibleEdges.map((edge) => {
               const src = mapData.nodes.find((n) => n.id === edge.source);
               const tgt = mapData.nodes.find((n) => n.id === edge.target);
@@ -186,32 +285,36 @@ export default function ObsidianGraphCanvas({
               const y1 = (src.y || 120) + 20;
               const x2 = (tgt.x || 260) + 70;
               const y2 = (tgt.y || 180) + 20;
-              const highlighted = !focusId || (edge.source === focusId || edge.target === focusId);
+              const isFocusEdge = !focusId || edge.source === focusId || edge.target === focusId;
               const stroke =
-                edge.polarity === 'yes'
-                  ? 'var(--ok)'
+                focusId && isFocusEdge
+                  ? edge.polarity === 'yes'
+                    ? '#34d399'
+                    : edge.polarity === 'no'
+                      ? '#f59e0b'
+                      : '#93a8f4'
                   : edge.polarity === 'no'
-                    ? 'var(--danger)'
-                    : 'var(--subtle)';
+                    ? '#b45309'
+                    : baseEdgeColor;
 
               return (
-                <g key={edge.id} opacity={highlighted ? 0.9 : 0.16}>
+                <g key={edge.id} opacity={focusId ? (isFocusEdge ? 0.92 : 0.14) : 0.72}>
                   <line
                     x1={x1}
                     y1={y1}
                     x2={x2}
                     y2={y2}
                     stroke={stroke}
-                    strokeWidth={highlighted && focusId ? 2.2 : 1.5}
-                    strokeDasharray={edge.polarity === 'no' ? '5 4' : undefined}
+                    strokeWidth={focusId && isFocusEdge ? 1.8 : 1}
+                    strokeDasharray={edge.polarity === 'no' ? '4 4' : undefined}
                   />
-                  {highlighted && (
+                  {focusId && isFocusEdge && (
                     <text
                       x={(x1 + x2) / 2}
                       y={(y1 + y2) / 2 - 4}
                       textAnchor="middle"
-                      fontSize="10"
-                      fill="var(--mute)"
+                      fontSize="9.5"
+                      fill={muteLabelColor}
                     >
                       {edge.label}
                     </text>
@@ -220,16 +323,26 @@ export default function ObsidianGraphCanvas({
               );
             })}
 
-            {/* Nodes */}
+            {/* Constellation Nodes */}
             {mapData.nodes.map((node) => {
               const cx = (node.x || 120) + 70;
               const cy = (node.y || 120) + 20;
               const deg = degreeMap[node.id] || 0;
-              const r = Math.min(22, 9 + deg * 2.1);
+              const r = Math.min(15, 4.5 + deg * 1.6);
               const isSelected = node.id === selectedNodeId;
-              const matchesSearch = !query || node.label.toLowerCase().includes(query) || (node.summary || '').toLowerCase().includes(query);
+              const isHovered = node.id === hoveredId;
+              const matchesSearch =
+                !query ||
+                node.label.toLowerCase().includes(query) ||
+                (node.summary || '').toLowerCase().includes(query);
               const inNeighbor = !focusId || neighborIds.has(node.id);
-              const opacity = matchesSearch && inNeighbor ? 1 : 0.22;
+              const opacity = matchesSearch && inNeighbor ? 1 : 0.18;
+              const showLabel =
+                showAllLabels ||
+                isSelected ||
+                isHovered ||
+                Boolean(query && matchesSearch) ||
+                (focusId ? neighborIds.has(node.id) : deg >= 2 || mapData.nodes.length <= 16);
 
               return (
                 <g
@@ -251,24 +364,21 @@ export default function ObsidianGraphCanvas({
                     };
                   }}
                 >
-                  {isSelected && (
-                    <circle r={r + 5} fill="none" stroke="var(--acc)" strokeWidth={2} opacity={0.65} />
+                  {(isSelected || isHovered) && (
+                    <circle r={r + 4.5} fill="none" stroke="#34d399" strokeWidth={1.6} opacity={0.8} />
                   )}
-                  <circle
-                    r={r}
-                    fill={ROLE_COLOR[node.role]}
-                    stroke="var(--surface)"
-                    strokeWidth={2}
-                  />
-                  <text
-                    y={r + 14}
-                    textAnchor="middle"
-                    fontSize="11.5"
-                    fontWeight={isSelected ? '600' : '500'}
-                    fill="var(--ink)"
-                  >
-                    {node.label.length > 26 ? `${node.label.slice(0, 25)}…` : node.label}
-                  </text>
+                  <circle r={r} fill={nodeColor(node.role, deg)} />
+                  {showLabel && (
+                    <text
+                      y={r + 13}
+                      textAnchor="middle"
+                      fontSize={isSelected || isHovered ? '11.5' : '10.5'}
+                      fontWeight={isSelected || isHovered ? '600' : '400'}
+                      fill={isSelected || isHovered ? labelColor : muteLabelColor}
+                    >
+                      {node.label.length > 26 ? `${node.label.slice(0, 25)}…` : node.label}
+                    </text>
+                  )}
                 </g>
               );
             })}
@@ -281,7 +391,7 @@ export default function ObsidianGraphCanvas({
         <Card>
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
-              <CardTitle className="text-base font-sans font-semibold">Athena Knowledge Graph Synthesis</CardTitle>
+              <CardTitle className="font-sans text-base font-semibold">Athena Knowledge Graph Synthesis</CardTitle>
               <CardDescription className="tabular-nums">
                 {analysis.node_count} nodes · {analysis.edge_count} links ({analysis.yes_count} Yes · {analysis.no_count} No)
               </CardDescription>
