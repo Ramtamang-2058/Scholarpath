@@ -10,7 +10,26 @@ export default defineConfig({
       '@': resolve(import.meta.dirname, 'src'),
     },
   },
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'lucide-react',
+      '@radix-ui/react-alert-dialog',
+      '@radix-ui/react-dialog',
+      '@radix-ui/react-dropdown-menu',
+      '@radix-ui/react-progress',
+      'clsx',
+      'tailwind-merge',
+      'class-variance-authority',
+    ],
+  },
   server: {
+    proxy: {
+      '/api': 'http://127.0.0.1:8000',
+    },
+  },
+  preview: {
     proxy: {
       '/api': 'http://127.0.0.1:8000',
     },
