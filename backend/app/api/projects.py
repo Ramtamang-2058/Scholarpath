@@ -1507,6 +1507,8 @@ async def analyze_data_upload(
             "stance_reason": result["compact_summary"],
             "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
             "data_summary": result,
+            "readonly": True,
+            "origin": "upload",
         }
     elif ext in {".png", ".jpg", ".jpeg", ".webp"} or mime.startswith("image/"):
         scan = scan_image_document(safe, mime, content)
@@ -1523,6 +1525,8 @@ async def analyze_data_upload(
             "stance_reason": scan["compact_summary"],
             "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
             "scan": scan,
+            "readonly": True,
+            "origin": "upload",
         }
     else:
         _extracted, lines = extract_file_lines(safe, mime, content)
@@ -1532,6 +1536,8 @@ async def analyze_data_upload(
             "stance_reason": result["compact_summary"],
             "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
             "data_summary": result,
+            "readonly": True,
+            "origin": "upload",
         }
 
     row = SourceFile(
@@ -1841,7 +1847,7 @@ def sync_survey_to_data_lab(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Export survey responses as CSV into Findings and run zero-token Data Lab stats."""
+    """Sync or refresh a read-only live survey snapshot CSV in Findings and run zero-token stats."""
     _owned_project(project_id, db, user)
     row = db.query(Survey).filter(Survey.project_id == project_id, Survey.id == survey_id).first()
     if not row:
@@ -1861,23 +1867,107 @@ def sync_survey_to_data_lab(
         f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in result["summary_table"]["rows"]
     ]
     analysis = {
-        "stance": "Dataset",
+        "stance": "Dataset (Live Survey)",
         "stance_reason": result["compact_summary"],
         "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
         "data_summary": result,
+        "readonly": True,
+        "origin": "survey",
+        "survey_id": survey_id,
+        "response_count": out["response_count"],
+        "synced_at": int(time.time()),
     }
-    sf = SourceFile(
+
+    existing_snapshot = None
+    for cand in db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.status == "active").all():
+        meta = _loads(cand.analysis_json, {})
+        if meta.get("origin") == "survey" and meta.get("survey_id") == survey_id and meta.get("readonly"):
+            existing_snapshot = cand
+            break
+
+    refreshed = existing_snapshot is not None
+    if existing_snapshot is not None:
+        _safe_unlink_upload(existing_snapshot.storage_path)
+        existing_snapshot.filename = filename
+        existing_snapshot.storage_path = str(dest)
+        existing_snapshot.extracted_text = "\n".join(lines)
+        existing_snapshot.lines_json = json.dumps(lines)
+        existing_snapshot.analysis_json = json.dumps(analysis)
+        sf = existing_snapshot
+    else:
+        sf = SourceFile(
+            project_id=project_id,
+            filename=filename,
+            storage_path=str(dest),
+            mime="text/csv",
+            section_hint="Findings",
+            status="active",
+            extracted_text="\n".join(lines),
+            lines_json=json.dumps(lines),
+            analysis_json=json.dumps(analysis),
+        )
+        db.add(sf)
+
+    db.commit()
+    db.refresh(sf)
+    return {"file": _file_out(sf), "analysis": result, "refreshed": refreshed}
+
+
+@router.post("/{project_id}/data/files/{file_id}/duplicate")
+def duplicate_data_file(
+    project_id: int,
+    file_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Create an editable working copy from a read-only original dataset or survey snapshot."""
+    project = _owned_project(project_id, db, user)
+    orig = db.query(SourceFile).filter(SourceFile.project_id == project_id, SourceFile.id == file_id).first()
+    if not orig:
+        raise HTTPException(status_code=404, detail="Source file not found")
+    if not orig.storage_path or not Path(orig.storage_path).is_file():
+        raise HTTPException(status_code=404, detail="Original dataset file not found on disk")
+
+    content = Path(orig.storage_path).read_bytes()
+    orig_path = Path(orig.filename or "dataset.csv")
+    copy_name = f"{orig_path.stem}_working_copy{orig_path.suffix}"
+    root = Path(settings.upload_dir) / str(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    dest = root / f"{int(time.time() * 1000)}_{copy_name}"
+    dest.write_bytes(content)
+
+    ext = orig_path.suffix.lower()
+    if ext in {".csv", ".tsv", ".xlsx"}:
+        result = analyze_tabular_bytes(copy_name, content)
+        lines = [result["compact_summary"]] + [
+            f"{r[0]} | n={r[1]} | {r[2]} | {r[3]}" for r in result["summary_table"]["rows"]
+        ]
+    else:
+        _extracted, lines = extract_file_lines(copy_name, orig.mime, content)
+        result = analyze_qualitative_lines(copy_name, lines, project.topic or project.title)
+
+    analysis = {
+        "stance": "Working Copy",
+        "stance_reason": f"Working copy from {orig.filename} · {result['compact_summary']}",
+        "key_points": [{"line": i + 1, "text": ln} for i, ln in enumerate(lines[:5])],
+        "data_summary": result,
+        "readonly": False,
+        "origin": "working_copy",
+        "copied_from_file_id": orig.id,
+        "copied_from_filename": orig.filename,
+    }
+    copy_row = SourceFile(
         project_id=project_id,
-        filename=filename,
+        filename=copy_name,
         storage_path=str(dest),
-        mime="text/csv",
+        mime=orig.mime,
         section_hint="Findings",
         status="active",
         extracted_text="\n".join(lines),
         lines_json=json.dumps(lines),
         analysis_json=json.dumps(analysis),
     )
-    db.add(sf)
+    db.add(copy_row)
     db.commit()
-    db.refresh(sf)
-    return {"file": _file_out(sf), "analysis": result}
+    db.refresh(copy_row)
+    return {"file": _file_out(copy_row), "analysis": result}

@@ -192,7 +192,9 @@ export const api = {
   getSurveyAppsScript: (id: number, surveyId: number) =>
     req<{ filename: string; script: string }>(`/projects/${id}/surveys/${surveyId}/apps-script`),
   syncSurveyToDataLab: (id: number, surveyId: number) =>
-    req<{ file: SourceFile; analysis: DataAnalysisResult }>(`/projects/${id}/surveys/${surveyId}/sync-to-data-lab`, { method: 'POST' }),
+    req<{ file: SourceFile; analysis: DataAnalysisResult; refreshed?: boolean }>(`/projects/${id}/surveys/${surveyId}/sync-to-data-lab`, { method: 'POST' }),
+  duplicateDataFile: (id: number, fileId: number) =>
+    req<{ file: SourceFile; analysis: DataAnalysisResult }>(`/projects/${id}/data/files/${fileId}/duplicate`, { method: 'POST' }),
   getPublicSurvey: (token: string) =>
     req<PublicSurvey>(`/public/surveys/${encodeURIComponent(token)}`),
   submitPublicSurvey: (token: string, body: { respondent_label: string; answers: Record<string, string | number | string[]> }) =>

@@ -76,11 +76,37 @@ def test_survey_public_collection_apps_script_sync_and_graph_analysis():
     assert pub_post.status_code == 200, pub_post.text
     assert pub_post.json()["ok"] is True
 
-    # 4. Sync collected responses straight into Data Lab
+    # 4. Sync collected responses straight into Data Lab (read-only live snapshot)
     synced = client.post(f"/api/projects/{pid}/surveys/{sid}/sync-to-data-lab", headers=headers)
     assert synced.status_code == 200, synced.text
-    assert synced.json()["analysis"]["kind"] == "tabular"
-    assert synced.json()["analysis"]["row_count"] == 1
+    sdata = synced.json()
+    assert sdata["analysis"]["kind"] == "tabular"
+    assert sdata["analysis"]["row_count"] == 1
+    assert sdata["refreshed"] is False
+    snap_id = sdata["file"]["id"]
+    assert sdata["file"]["analysis"]["readonly"] is True
+
+    # 4b. Submit 2nd response -> refreshing updates the same snapshot in place
+    pub_post2 = client.post(
+        f"/api/public/surveys/{token}/responses",
+        json={
+            "respondent_label": "Participant 02",
+            "answers": {"q_role": "Educator / Practitioner", "q_clarity": 5, "q_motivation": 4},
+        },
+    )
+    assert pub_post2.status_code == 200
+    synced2 = client.post(f"/api/projects/{pid}/surveys/{sid}/sync-to-data-lab", headers=headers)
+    assert synced2.status_code == 200
+    assert synced2.json()["refreshed"] is True
+    assert synced2.json()["file"]["id"] == snap_id
+    assert synced2.json()["analysis"]["row_count"] == 2
+
+    # 4c. Duplicate working copy without modifying read-only original
+    dup = client.post(f"/api/projects/{pid}/data/files/{snap_id}/duplicate", headers=headers)
+    assert dup.status_code == 200, dup.text
+    assert dup.json()["file"]["id"] != snap_id
+    assert dup.json()["file"]["analysis"]["readonly"] is False
+    assert dup.json()["file"]["analysis"]["origin"] == "working_copy"
 
     # 5. Generate concept map & run Athena Knowledge Graph analysis
     cmap = client.post(f"/api/projects/{pid}/concept-map/generate", headers=headers)

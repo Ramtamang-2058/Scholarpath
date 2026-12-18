@@ -1,4 +1,4 @@
-import { ChevronDown, ClipboardList, Download, LogOut, Menu, X } from 'lucide-react';
+import { ChevronDown, ClipboardList, Download, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import BrandLogo from '../components/BrandLogo';
@@ -101,11 +101,11 @@ function resolveNavTarget(rawView: string | null, rawSec?: string | null, rawTab
     return { view: 'sources', sourcesTab: t };
   }
   if (v === 'data') {
-    const t: DataLabTab = rawTab === 'graph' || rawTab === 'surveys' || rawTab === 'datasets' ? rawTab : 'datasets';
+    const t: DataLabTab = rawTab === 'surveys' || rawTab === 'datasets' ? rawTab : 'datasets';
     return { view: 'data', dataTab: t };
   }
   if (v === 'surveys') return { view: 'data', dataTab: 'surveys' };
-  if (v === 'graph') return { view: 'data', dataTab: 'graph' };
+  if (v === 'graph') return { view: 'playground', playgroundTab: 'map' };
   if (v === 'analysis') return { view: 'sources', sourcesTab: 'analysis' };
   if (v === 'research') return { view: 'sources', sourcesTab: 'screen' };
   if (v === 'figures') return { view: 'figures' };
@@ -170,6 +170,7 @@ export default function WorkspacePage({
   const [toastMsg, setToastMsg] = useState('');
   const [themeMode, setThemeMode] = useState<string>(() => localStorage.getItem('pw_theme') || 'auto');
   const [autoSave, setAutoSave] = useState<boolean>(() => localStorage.getItem('pw_autosave') !== '0');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => localStorage.getItem('pw_sidebar_collapsed') === '1');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [err, setErr] = useState('');
 
@@ -544,12 +545,25 @@ export default function WorkspacePage({
   const activeFileCount = detail.files.filter((f) => f.status !== 'trash').length;
   const isProposal = detail.project.doc_type === 'proposal';
 
-  const sidebarBody = (isMobile: boolean) => (
+  function toggleSidebarCollapse() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('pw_sidebar_collapsed', next ? '1' : '0');
+      return next;
+    });
+  }
+
+  function shortLabel(text: string): string {
+    const first = text.trim().split(/[\s&/]+/)[0] || text;
+    return first.length > 9 ? `${first.slice(0, 8)}…` : first;
+  }
+
+  const sidebarBody = (isMobile: boolean, compact: boolean) => (
     <>
       <div className="side-top">
-        <div className="side-head">
-          <BrandLogo size="sm" label="Paperwise" />
-          {isMobile && (
+        <div className={`side-head${compact ? ' justify-center' : ''}`}>
+          {!compact && <BrandLogo size="sm" label="Paperwise" />}
+          {isMobile ? (
             <button
               type="button"
               className="side-ctrl-btn"
@@ -559,48 +573,100 @@ export default function WorkspacePage({
             >
               <X className="size-4" aria-hidden="true" />
             </button>
+          ) : (
+            <button
+              type="button"
+              className="side-ctrl-btn"
+              title={compact ? 'Expand sidebar' : 'Collapse sidebar for larger workspace'}
+              aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={toggleSidebarCollapse}
+            >
+              {compact ? <PanelLeftOpen className="size-4" aria-hidden="true" /> : <PanelLeftClose className="size-4" aria-hidden="true" />}
+            </button>
           )}
         </div>
-        <div className="side-proj-title">{detail.project.title || 'Untitled project'}</div>
-        <div className="sub">
-          {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
-        </div>
-        <button type="button" className="nb" title="All projects" onClick={handleBackClick}>
-          <SideIcon name="back" />
-          <span className="nb-label">All projects</span>
-        </button>
+        {!compact && (
+          <>
+            <div className="side-proj-title">{detail.project.title || 'Untitled project'}</div>
+            <div className="sub">
+              {detail.project.doc_type.replace('_', ' ')} · {detail.project.method}
+            </div>
+            <button type="button" className="nb" title="All projects" onClick={handleBackClick}>
+              <SideIcon name="back" />
+              <span className="nb-label">All projects</span>
+            </button>
+          </>
+        )}
       </div>
 
       <div className="side-items">
-        <div className="lbl">Studio</div>
-        <button type="button" className={`nb${view === 'home' ? ' on' : ''}`} onClick={() => navigateTo('home')}>
+        {!compact && <div className="lbl">Studio</div>}
+        <button
+          type="button"
+          title="Study Home"
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'home' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'home' ? ' on' : ''}`}
+          onClick={() => navigateTo('home')}
+        >
           <SideIcon name="plan" />
-          <span className="nb-label">Study Home</span>
+          {compact ? <span>Home</span> : <span className="nb-label">Study Home</span>}
         </button>
-        <button type="button" className={`nb${view === 'playground' ? ' on' : ''}`} onClick={() => navigateTo('playground')}>
+        <button
+          type="button"
+          title="Knowledge Graph & Mindmap"
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'playground' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'playground' ? ' on' : ''}`}
+          onClick={() => navigateTo('playground')}
+        >
           <SideIcon name="playground" />
-          <span className="nb-label">Mindmap &amp; Graph</span>
-          {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
-            <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
+          {compact ? (
+            <span>Graph</span>
+          ) : (
+            <>
+              <span className="nb-label">Knowledge Graph</span>
+              {(detail.project.concept_map_json?.nodes?.length || 0) > 0 && (
+                <span className="nb-meta">{detail.project.concept_map_json.nodes.length}</span>
+              )}
+            </>
           )}
         </button>
-        <button type="button" className={`nb${view === 'sources' ? ' on' : ''}`} onClick={() => navigateTo('sources')}>
+        <button
+          type="button"
+          title={`Sources (${activeFileCount})`}
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'sources' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'sources' ? ' on' : ''}`}
+          onClick={() => navigateTo('sources')}
+        >
           <SideIcon name="sources" />
-          <span className="nb-label">Sources</span>
-          {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
+          {compact ? (
+            <span>Sources</span>
+          ) : (
+            <>
+              <span className="nb-label">Sources</span>
+              {activeFileCount > 0 && <span className="nb-meta">{activeFileCount}</span>}
+            </>
+          )}
         </button>
-        <button type="button" className={`nb${view === 'data' && dataTab === 'surveys' ? ' on' : ''}`} onClick={() => navigateTo('surveys')}>
+        <button
+          type="button"
+          title="Surveys & Google Forms"
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'data' && dataTab === 'surveys' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'data' && dataTab === 'surveys' ? ' on' : ''}`}
+          onClick={() => navigateTo('surveys')}
+        >
           <ClipboardList className="size-4 shrink-0 opacity-85" aria-hidden="true" />
-          <span className="nb-label">Surveys &amp; Forms</span>
+          {compact ? <span>Surveys</span> : <span className="nb-label">Surveys &amp; Forms</span>}
         </button>
         {!isProposal && (
-          <button type="button" className={`nb${view === 'data' && dataTab !== 'surveys' ? ' on' : ''}`} onClick={() => navigateTo('data')}>
+          <button
+            type="button"
+            title="Data & Analysis Lab"
+            className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[10.5px] font-medium ${view === 'data' && dataTab !== 'surveys' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'data' && dataTab !== 'surveys' ? ' on' : ''}`}
+            onClick={() => navigateTo('data')}
+          >
             <SideIcon name="data" />
-            <span className="nb-label">Data &amp; Analysis</span>
+            {compact ? <span>Data</span> : <span className="nb-label">Data &amp; Analysis</span>}
           </button>
         )}
 
-        <div className="lbl">{isProposal ? 'Proposal sections' : 'Sections'}</div>
+        {!compact && <div className="lbl">{isProposal ? 'Proposal sections' : 'Sections'}</div>}
+        {compact && <div className="my-1 h-px bg-border" />}
         {sections.map((s) => {
           const wc = sectionWordTotal(s.key);
           const on = view === 'write' && activeSection?.key === s.key;
@@ -608,62 +674,113 @@ export default function WorkspacePage({
             <button
               key={s.key}
               type="button"
-              className={`nb${on ? ' on' : ''}`}
+              title={`${s.title} (${wc} words)`}
+              className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium ${on ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${on ? ' on' : ''}`}
               onClick={() => navigateTo('write', s.key)}
             >
               <span className={`d${wc > 0 ? ' f' : on ? ' cur' : ''}`} />
-              <span className="nb-label">{s.title}</span>
-              {wc > 0 && <span className="nb-meta">{wc}</span>}
+              {compact ? (
+                <span className="w-full truncate text-center">{shortLabel(s.title)}</span>
+              ) : (
+                <>
+                  <span className="nb-label">{s.title}</span>
+                  {wc > 0 && <span className="nb-meta">{wc}</span>}
+                </>
+              )}
             </button>
           );
         })}
 
         {!isProposal && (
           <>
-            <div className="lbl">Assets &amp; Finish</div>
-            <button type="button" className={`nb${view === 'figures' ? ' on' : ''}`} onClick={() => navigateTo('figures')}>
+            {!compact && <div className="lbl">Assets &amp; Finish</div>}
+            {compact && <div className="my-1 h-px bg-border" />}
+            <button
+              type="button"
+              title="Tables & Figures"
+              className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium ${view === 'figures' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'figures' ? ' on' : ''}`}
+              onClick={() => navigateTo('figures')}
+            >
               <SideIcon name="figures" />
-              <span className="nb-label">Tables &amp; Figures</span>
-              {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
+              {compact ? (
+                <span>Figures</span>
+              ) : (
+                <>
+                  <span className="nb-label">Tables &amp; Figures</span>
+                  {detail.figures.length > 0 && <span className="nb-meta">{detail.figures.length}</span>}
+                </>
+              )}
             </button>
-            <button type="button" className={`nb${view === 'refs' ? ' on' : ''}`} onClick={() => navigateTo('refs')}>
+            <button
+              type="button"
+              title="References"
+              className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium ${view === 'refs' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'refs' ? ' on' : ''}`}
+              onClick={() => navigateTo('refs')}
+            >
               <SideIcon name="refs" />
-              <span className="nb-label">References</span>
-              {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
+              {compact ? (
+                <span>Refs</span>
+              ) : (
+                <>
+                  <span className="nb-label">References</span>
+                  {detail.references.length > 0 && <span className="nb-meta">{detail.references.length}</span>}
+                </>
+              )}
             </button>
-            <button type="button" className={`nb${view === 'review' ? ' on' : ''}`} onClick={() => navigateTo('review')}>
+            <button
+              type="button"
+              title="Review & Export"
+              className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium ${view === 'review' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'review' ? ' on' : ''}`}
+              onClick={() => navigateTo('review')}
+            >
               <SideIcon name="review" />
-              <span className="nb-label">Review &amp; Export</span>
+              {compact ? <span>Export</span> : <span className="nb-label">Review &amp; Export</span>}
             </button>
           </>
         )}
 
         <div className="grow" />
-        <button type="button" className={`nb${view === 'plan' ? ' on' : ''}`} onClick={() => navigateTo('plan')}>
+        <button
+          type="button"
+          title="Roadmap"
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium ${view === 'plan' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'plan' ? ' on' : ''}`}
+          onClick={() => navigateTo('plan')}
+        >
           <SideIcon name="plan" />
-          <span className="nb-label">Roadmap</span>
+          {compact ? <span>Plan</span> : <span className="nb-label">Roadmap</span>}
         </button>
-        <button type="button" className={`nb${view === 'settings' ? ' on' : ''}`} onClick={() => navigateTo('settings')}>
+        <button
+          type="button"
+          title="Template & Settings"
+          className={compact ? `flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium ${view === 'settings' ? 'bg-accent text-accent-foreground font-semibold' : 'text-foreground hover:bg-secondary'}` : `nb${view === 'settings' ? ' on' : ''}`}
+          onClick={() => navigateTo('settings')}
+        >
           <SideIcon name="settings" />
-          <span className="nb-label">Template &amp; Settings</span>
+          {compact ? <span>Prefs</span> : <span className="nb-label">Template &amp; Settings</span>}
         </button>
-        <button type="button" className="nb" onClick={handleLogoutClick}>
-          <SideIcon name="logout" />
-          <span className="nb-label">Sign out</span>
-        </button>
-        <div className="subtle side-email" style={{ padding: '4px 10px' }}>{user.email}</div>
+        {!compact && (
+          <>
+            <button type="button" className="nb" onClick={handleLogoutClick}>
+              <SideIcon name="logout" />
+              <span className="nb-label">Sign out</span>
+            </button>
+            <div className="subtle side-email" style={{ padding: '4px 10px' }}>{user.email}</div>
+          </>
+        )}
       </div>
     </>
   );
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      {/* Permanent left sidebar on desktop */}
+      {/* Collapsible left sidebar on desktop (262px expanded or 76px icon+keyword rail) */}
       <aside
         aria-label="Workspace navigation"
-        className="hidden w-[262px] shrink-0 flex-col border-r border-border bg-muted px-3.5 py-4.5 md:sticky md:top-0 md:flex md:h-screen md:overflow-y-auto"
+        className={`hidden shrink-0 flex-col border-r border-border bg-muted py-4 transition-[width] duration-150 md:sticky md:top-0 md:flex md:h-screen md:overflow-y-auto ${
+          sidebarCollapsed ? 'w-[76px] px-1.5' : 'w-[262px] px-3.5'
+        }`}
       >
-        {sidebarBody(false)}
+        {sidebarBody(false, sidebarCollapsed)}
       </aside>
 
       {/* Mobile slide-over drawer */}
@@ -674,7 +791,7 @@ export default function WorkspacePage({
             aria-label="Mobile workspace navigation"
             onClick={(e) => e.stopPropagation()}
           >
-            {sidebarBody(true)}
+            {sidebarBody(true, false)}
           </nav>
         </div>
       )}

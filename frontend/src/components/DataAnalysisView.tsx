@@ -1,13 +1,12 @@
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Copy, GitBranch, Lock, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api/client';
-import type { ConceptMapData, ConceptNode, DataAnalysisResult, KnowledgeGraphAnalysis, ProjectDetail } from '../lib/types';
-import KnowledgeSunburst from './KnowledgeSunburst';
-import ObsidianGraphCanvas from './ObsidianGraphCanvas';
+import type { ConceptEdge, ConceptNode, DataAnalysisResult, ProjectDetail } from '../lib/types';
 import SurveysView from './SurveysView';
+import { Badge } from './ui/badge';
 import { Empty } from './ui/empty';
 
-export type DataLabTab = 'datasets' | 'graph' | 'surveys';
+export type DataLabTab = 'datasets' | 'surveys';
 
 export default function DataAnalysisView({
   detail,
@@ -38,20 +37,6 @@ export default function DataAnalysisView({
   const [formulaRes, setFormulaRes] = useState<{ expression: string; result: number } | null>(null);
   const [formulaErr, setFormulaErr] = useState('');
 
-  // Obsidian Knowledge Graph state inside Data Lab
-  const [mapData, setMapData] = useState<ConceptMapData>(() => project.concept_map_json || { nodes: [], edges: [] });
-  const [prevMapJson, setPrevMapJson] = useState(project.concept_map_json);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
-    project.concept_map_json?.nodes?.[0]?.id ?? null,
-  );
-  const [graphAnalysis, setGraphAnalysis] = useState<KnowledgeGraphAnalysis | null>(null);
-  const [graphVisual, setGraphVisual] = useState<'constellation' | 'sunburst'>('constellation');
-
-  if (project.concept_map_json !== prevMapJson) {
-    setPrevMapJson(project.concept_map_json);
-    setMapData(project.concept_map_json || { nodes: [], edges: [] });
-  }
-
   const findingsFiles = detail.files.filter(
     (f) => f.status === 'active' && f.section_hint.toLowerCase().includes('finding'),
   );
@@ -65,9 +50,39 @@ export default function DataAnalysisView({
       setLatest(res.analysis);
       setActiveFileId(res.file.id);
       await onReload();
-      toast(`Analyzed ${file.name} locally (0 LLM tokens used for stats)`);
+      toast(`Imported ${file.name} as read-only original (0 LLM tokens used for stats)`);
     } catch (e: unknown) {
       toast(e instanceof Error ? e.message : 'Data analysis failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function duplicateWorkingCopy(fileId: number, filename: string) {
+    setBusy(true);
+    try {
+      const res = await api.duplicateDataFile(project.id, fileId);
+      setLatest(res.analysis);
+      setActiveFileId(res.file.id);
+      await onReload();
+      toast(`Created editable working copy from ${filename}`);
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Could not duplicate dataset');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshSurveySnapshot(surveyId: number) {
+    setBusy(true);
+    try {
+      const res = await api.syncSurveyToDataLab(project.id, surveyId);
+      setLatest(res.analysis);
+      setActiveFileId(res.file.id);
+      await onReload();
+      toast('Refreshed read-only snapshot from live survey responses');
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : 'Refresh failed');
     } finally {
       setBusy(false);
     }
@@ -127,102 +142,49 @@ export default function DataAnalysisView({
     toast('Shared compact summary to Findings brief (raw rows withheld)');
   }
 
-  async function saveGraph(next: ConceptMapData) {
-    setMapData(next);
-    await api.updateProject(project.id, { concept_map_json: next });
-  }
+  async function pushQualitativeLinksToKnowledgeGraph(result: DataAnalysisResult) {
+    const cur = project.concept_map_json || { nodes: [], edges: [] };
+    const nodes: ConceptNode[] = [...(cur.nodes || [])];
+    const edges: ConceptEdge[] = [...(cur.edges || [])];
+    const existingByLabel = new Map(nodes.map((n) => [n.label.toLowerCase(), n.id]));
 
-  async function syncSourcesAndThemes() {
-    const existingLabels = new Set(mapData.nodes.map((n) => n.label.toLowerCase()));
-    const nextNodes: ConceptNode[] = [...mapData.nodes];
-    const nextEdges = [...mapData.edges];
-    const anchorId =
-      nextNodes.find((n) => n.role === 'question')?.id || nextNodes[0]?.id || 'n_root';
-
-    if (nextNodes.length === 0) {
-      nextNodes.push({
-        id: 'n_root',
-        label: project.title.slice(0, 48) || 'Research Focus',
-        role: 'question',
-        summary: project.topic || '',
-        x: 350,
-        y: 220,
-      });
-    }
-
-    let added = 0;
-    for (const th of project.themes_json || []) {
-      if (existingLabels.has(th.title.toLowerCase())) continue;
-      const nid = `n_th_${th.key}`;
-      nextNodes.push({
+    const ensureNode = (label: string, role: ConceptNode['role'], idx: number): string => {
+      const low = label.toLowerCase();
+      const found = existingByLabel.get(low);
+      if (found) return found;
+      const nid = `n_dl_${Date.now().toString(36)}_${idx}`;
+      nodes.push({
         id: nid,
-        label: th.title,
-        role: 'concept',
-        summary: 'Qualitative theme from study plan',
-        x: 110 + (nextNodes.length % 4) * 190,
-        y: 80 + Math.floor(nextNodes.length / 4) * 140,
+        label,
+        role,
+        summary: `Discovered in Data Lab (${result.filename})`,
+        x: 100 + (nodes.length % 4) * 190,
+        y: 90 + Math.floor(nodes.length / 4) * 130,
       });
-      nextEdges.push({
-        id: `e_th_${th.key}`,
-        source: nid,
-        target: anchorId,
-        label: 'theme',
-        polarity: 'yes',
-      });
-      existingLabels.add(th.title.toLowerCase());
-      added++;
+      existingByLabel.set(low, nid);
+      return nid;
+    };
+
+    let idx = 0;
+    for (const lk of result.knowledge_links || []) {
+      const sId = ensureNode(lk.source, 'concept', idx++);
+      const tId = ensureNode(lk.target, 'concept', idx++);
+      const edgeKey = `${sId}->${tId}`;
+      if (!edges.some((e) => `${e.source}->${e.target}` === edgeKey)) {
+        edges.push({
+          id: `e_dl_${Date.now().toString(36)}_${idx}`,
+          source: sId,
+          target: tId,
+          label: `${lk.weight}x co-occurs`,
+          polarity: 'yes',
+        });
+      }
     }
 
-    for (const f of detail.files.filter((x) => x.status === 'active').slice(0, 8)) {
-      const shortName = f.filename.slice(0, 28);
-      if (existingLabels.has(shortName.toLowerCase())) continue;
-      const nid = `n_src_${f.id}`;
-      nextNodes.push({
-        id: nid,
-        label: shortName,
-        role: 'evidence',
-        summary: f.analysis?.stance_reason || `${f.line_count} indexed lines`,
-        file_id: f.id,
-        filename: f.filename,
-        line: 1,
-        x: 90 + (nextNodes.length % 4) * 190,
-        y: 90 + Math.floor(nextNodes.length / 4) * 140,
-      });
-      nextEdges.push({
-        id: `e_src_${f.id}`,
-        source: nid,
-        target: anchorId,
-        label: f.analysis?.agree === 'disagree' ? 'No · tension' : 'Yes · evidence',
-        polarity: f.analysis?.agree === 'disagree' ? 'no' : 'yes',
-      });
-      existingLabels.add(shortName.toLowerCase());
-      added++;
-    }
-
-    await saveGraph({ nodes: nextNodes, edges: nextEdges });
-    toast(added > 0 ? `Synced ${added} theme/source nodes into Knowledge Graph` : 'Graph already synced with active themes & sources');
-  }
-
-  async function runGraphAnalysis() {
-    setBusy(true);
-    try {
-      const res = await api.analyzeKnowledgeGraph(project.id);
-      setGraphAnalysis(res);
-      toast('Athena analyzed Qualitative Knowledge Graph');
-    } catch (e: unknown) {
-      toast(e instanceof Error ? e.message : 'Graph analysis failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function sendGraphBriefToDiscussion(briefText: string) {
-    await api.updateSectionState(project.id, 'discussion', {
-      brief_text: briefText,
-      brief_finalized: true,
-    });
+    await api.updateProject(project.id, { concept_map_json: { nodes, edges } });
     await onReload();
-    toast('Sent Knowledge Graph synthesis to Discussion brief');
+    toast('Sent qualitative links to Knowledge Graph');
+    onNavigate('playground');
   }
 
   return (
@@ -231,7 +193,7 @@ export default function DataAnalysisView({
         <div>
           <h1>Data &amp; Analysis Lab</h1>
           <p className="hint" style={{ marginBottom: 0 }}>
-            Collect survey data (or export Google Apps Script), run local SPSS/Excel stats, and explore your Obsidian-style Qualitative Knowledge Graph.
+            Collect survey data or import read-only datasets, create editable working copies safely, and compute stats or PNG charts locally.
           </p>
         </div>
         <div className="row">
@@ -248,15 +210,6 @@ export default function DataAnalysisView({
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'graph'}
-              className={`seg-btn${activeTab === 'graph' ? ' on' : ''}`}
-              onClick={() => changeTab('graph')}
-            >
-              Knowledge Graph ({mapData.nodes.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
               aria-selected={activeTab === 'surveys'}
               className={`seg-btn${activeTab === 'surveys' ? ' on' : ''}`}
               onClick={() => changeTab('surveys')}
@@ -264,13 +217,14 @@ export default function DataAnalysisView({
               Surveys &amp; Forms
             </button>
           </div>
-          <button type="button" className="g sm" onClick={() => onNavigate('home')}>
-            Study Home
+          <button type="button" className="g sm" onClick={() => onNavigate('playground')}>
+            <GitBranch className="size-3.5" aria-hidden="true" />
+            Knowledge Graph →
           </button>
         </div>
       </div>
 
-      {activeTab === 'surveys' && (
+      {activeTab === 'surveys' ? (
         <SurveysView
           detail={detail}
           onReload={onReload}
@@ -281,76 +235,14 @@ export default function DataAnalysisView({
           }}
           toast={toast}
         />
-      )}
-
-      {activeTab === 'graph' && (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="seg" role="tablist" aria-label="Knowledge graph visualization">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={graphVisual === 'constellation'}
-                  className={`seg-btn${graphVisual === 'constellation' ? ' on' : ''}`}
-                  onClick={() => setGraphVisual('constellation')}
-                >
-                  Obsidian Graph
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={graphVisual === 'sunburst'}
-                  className={`seg-btn${graphVisual === 'sunburst' ? ' on' : ''}`}
-                  onClick={() => setGraphVisual('sunburst')}
-                >
-                  Domain Sunburst
-                </button>
-              </div>
-              <span className="tag">
-                Synced with Mindmap, uploaded transcripts &amp; qualitative themes
-              </span>
-            </div>
-            <button type="button" className="g sm" onClick={() => onNavigate('playground')}>
-              Open in Mindmap Editor →
-            </button>
-          </div>
-          {graphVisual === 'sunburst' ? (
-            <KnowledgeSunburst
-              title={project.title}
-              mapData={mapData}
-              files={detail.files}
-              themes={project.themes_json || []}
-              onSelectNode={setSelectedNodeId}
-              onOpenLine={onOpenLine}
-            />
-          ) : (
-            <ObsidianGraphCanvas
-              mapData={mapData}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={setSelectedNodeId}
-              onMoveNode={(id, x, y) => {
-                void saveGraph({
-                  ...mapData,
-                  nodes: mapData.nodes.map((n) => (n.id === id ? { ...n, x, y } : n)),
-                });
-              }}
-              onAutoLayout={(nodes) => void saveGraph({ ...mapData, nodes })}
-              onSyncSourcesAndThemes={() => void syncSourcesAndThemes()}
-              onAnalyzeGraph={() => void runGraphAnalysis()}
-              onSendBriefToDiscussion={(txt) => void sendGraphBriefToDiscussion(txt)}
-              analysis={graphAnalysis}
-              busy={busy}
-            />
-          )}
-        </div>
-      )}
-
-      {activeTab === 'datasets' && (
+      ) : (
         <div>
-          <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 14 }}>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+            <span className="subtle">
+              Uploaded originals &amp; synced survey sheets stay read-only; duplicate any row for a working copy.
+            </span>
             <label className="b sm" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
-              {busy ? 'Analyzing…' : '+ Upload dataset / transcript / scan'}
+              {busy ? 'Analyzing…' : '+ Upload read-only dataset / transcript'}
               <input
                 type="file"
                 accept=".csv,.tsv,.xlsx,.txt,.md,.png,.jpg,.jpeg,.webp"
@@ -466,8 +358,18 @@ export default function DataAnalysisView({
 
               {latest.knowledge_links && latest.knowledge_links.length > 0 && (
                 <div className="card-subtle" style={{ marginTop: 14 }}>
-                  <strong style={{ fontSize: 13.5 }}>Qualitative Knowledge Map (Co-occurring Themes)</strong>
-                  <div className="row" style={{ marginTop: 8 }}>
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                    <strong style={{ fontSize: 13.5 }}>Qualitative Theme Co-occurrences</strong>
+                    <button
+                      type="button"
+                      className="g sm"
+                      onClick={() => void pushQualitativeLinksToKnowledgeGraph(latest)}
+                    >
+                      <GitBranch className="size-3.5" aria-hidden="true" />
+                      Send to Knowledge Graph →
+                    </button>
+                  </div>
+                  <div className="row">
                     {latest.knowledge_links.map((lk, idx) => (
                       <span key={idx} className="badge ok">
                         {lk.source} ↔ {lk.target} ({lk.weight}x)
@@ -495,24 +397,60 @@ export default function DataAnalysisView({
             <Empty
               icon={<BarChart3 className="size-5" aria-hidden="true" />}
               title="No empirical datasets or scans yet"
-              description="Upload a CSV/XLSX dataset, interview transcript, or chart scan above, or collect survey data in Surveys & Forms."
+              description="Upload a CSV/XLSX dataset, interview transcript, or chart scan above, or collect survey responses in Surveys & Forms."
             />
           ) : (
             <div className="card" style={{ padding: '4px 18px' }}>
               {findingsFiles.map((f) => {
-                const ds = (f.analysis as Record<string, unknown>)?.data_summary as DataAnalysisResult | undefined;
+                const meta = (f.analysis || {}) as Record<string, unknown>;
+                const ds = meta.data_summary as DataAnalysisResult | undefined;
+                const isReadOnly = meta.readonly !== false;
+                const origin = String(meta.origin || 'upload');
+                const surveyId = typeof meta.survey_id === 'number' ? meta.survey_id : null;
+
                 return (
                   <div key={f.id} className="orow">
                     <div className="w">
-                      <div style={{ fontWeight: 600 }}>
-                        {f.filename}
-                        <span className="badge" style={{ marginLeft: 8 }}>{f.analysis?.stance || 'Findings'}</span>
+                      <div className="flex flex-wrap items-center gap-2 font-semibold">
+                        <span>{f.filename}</span>
+                        {origin === 'working_copy' ? (
+                          <Badge variant="ok">Working copy</Badge>
+                        ) : (
+                          <Badge variant={origin === 'survey' ? 'soft' : 'default'}>
+                            <Lock className="size-3" aria-hidden="true" />
+                            {origin === 'survey' ? 'Read-only live survey' : 'Read-only original'}
+                          </Badge>
+                        )}
                       </div>
                       <div className="tag" style={{ marginTop: 3 }}>
                         {f.analysis?.stance_reason || `${f.line_count} indexed lines`}
                       </div>
                     </div>
                     <div className="row">
+                      {surveyId !== null && isReadOnly && (
+                        <button
+                          type="button"
+                          className="g sm"
+                          disabled={busy}
+                          onClick={() => void refreshSurveySnapshot(surveyId)}
+                          title="Pull latest responses from the main survey into this read-only snapshot"
+                        >
+                          <RefreshCw className="size-3.5" aria-hidden="true" />
+                          Refresh from survey
+                        </button>
+                      )}
+                      {isReadOnly && (
+                        <button
+                          type="button"
+                          className="g sm"
+                          disabled={busy}
+                          onClick={() => void duplicateWorkingCopy(f.id, f.filename)}
+                          title="Duplicate into an editable working copy without changing the original"
+                        >
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          Duplicate working copy
+                        </button>
+                      )}
                       {ds && (
                         <button
                           type="button"

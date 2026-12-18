@@ -218,7 +218,11 @@ export default function SurveysView({
     try {
       const res = await api.syncSurveyToDataLab(project.id, activeSurvey.id);
       await onReload();
-      toast(`Synced ${activeSurvey.response_count} responses to Data Lab`);
+      toast(
+        res.refreshed
+          ? `Refreshed read-only live snapshot in Data Lab (${activeSurvey.response_count} responses)`
+          : `Created read-only live snapshot in Data Lab (${activeSurvey.response_count} responses)`,
+      );
       onSyncedToDataLab?.(res.analysis, res.file.id);
     } catch (e: unknown) {
       toast(e instanceof Error ? e.message : 'Sync to Data Lab failed');
@@ -399,7 +403,7 @@ export default function SurveysView({
                     disabled={busy || activeSurvey.response_count === 0}
                   >
                     <BarChart3 className="size-3.5" aria-hidden="true" />
-                    Analyze in Data Lab
+                    Sync live snapshot → Data Lab
                   </Button>
                 </div>
               </div>
@@ -515,12 +519,13 @@ export default function SurveysView({
                       <span className="font-mono text-xs font-semibold text-muted-foreground tabular-nums">
                         Question {idx + 1}
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <select
                           aria-label={`Question ${idx + 1} type`}
                           value={q.type}
                           onChange={(e) => updateQuestion(idx, { type: e.target.value as SurveyQuestionType })}
-                          style={{ width: 185, minHeight: 32, padding: '4px 8px', fontSize: 13 }}
+                          className="w-full max-w-[185px] min-w-[130px]"
+                          style={{ minHeight: 32, padding: '4px 8px', fontSize: 13 }}
                         >
                           {QUESTION_TYPES.map((t) => (
                             <option key={t.value} value={t.value}>
@@ -725,7 +730,7 @@ export default function SurveysView({
                       </Button>
                       <Button size="sm" onClick={() => void syncToDataLab()} disabled={busy}>
                         <BarChart3 className="size-3.5" aria-hidden="true" />
-                        Analyze in Data Lab
+                        Sync live snapshot → Data Lab
                       </Button>
                     </div>
                   </div>
